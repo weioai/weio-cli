@@ -30,8 +30,6 @@ try:
 except Exception:  # pragma: no cover
     _HAS_PTK = False
 
-_TTY = sys.stdout.isatty()
-
 
 def _c(s: str, role: str, theme: themes.Theme | None = None) -> str:
     if not themes.use_color(sys.stdout):
@@ -101,7 +99,7 @@ class Spinner:
         sys.stdout.flush()
 
     def start(self):
-        if _TTY:
+        if sys.stdout.isatty():
             self._stop.clear()
             self._t = threading.Thread(target=self._run, daemon=True)
             self._t.start()
@@ -134,12 +132,12 @@ def _color_diff(old: str, new: str, path: str) -> str:
 
 HELP = """Commands:
   /help                 show this help
-  /model [low|mid|pro|auto]  pick a model — low=cheapest, pro=deepest (auto=balanced)
+  /model [auto|low|mid|pro]  set routing preference (default: auto; run `weio models` for active IDs)
   /approval <mode>      suggest | auto-edit | full-auto
   /yolo                 toggle full-auto (skip ALL approval prompts)
   /steps <n>            max agent steps per task
   /settings             show current settings
-  /ledger               show org work ledger rollup + open entries
+  /ledger               show org work ledger rollup and open entries when org access is enabled
   /undo                 revert the last applied file change
   /clear                start a fresh conversation
   /cwd [path]           show or change the project directory
@@ -166,9 +164,9 @@ class AgentTUI:
         self.undo_stack: list[tuple] = []   # (path, old_text_or_None)
         self._spinner = None
         self._session = None
-        if _HAS_PTK and sys.stdin.isatty() and _TTY:
+        if _HAS_PTK and sys.stdin.isatty() and sys.stdout.isatty():
             cfg = Path(settings_mod._dir())
-            cfg.mkdir(parents=True, exist_ok=True)
+            cfg.mkdir(mode=0o700, parents=True, exist_ok=True)
             self._session = PromptSession(
                 history=FileHistory(str(cfg / "tui_history")),
                 completer=WordCompleter(
@@ -381,7 +379,7 @@ class AgentTUI:
         except Exception:
             pass
         _m = self.st.get("model", "auto")
-        print(_c(f"  model: {_m} — {MODEL_LABELS.get(_m, _m)}  ·  /model to change (lower = fewer tokens)", DIM))
+        print(_c(f"  model: {_m} — {MODEL_LABELS.get(_m, _m)}  ·  /model to change routing preference", DIM))
         print(_c(f"  theme: {self.theme.name}  ·  weio config set theme <weio|terminal>", DIM))
         appr = self.st.get("approval")
         if appr == "full-auto":
@@ -421,10 +419,10 @@ class AgentTUI:
 
 # Display labels for gateway routing preferences.
 MODEL_LABELS = {
-    "auto": "Auto (balanced)",
-    "low":  "Pulse — fast, fewest tokens",
-    "mid":  "Focus — balanced",
-    "pro":  "Insight — deepest, most tokens",
+    "auto": "Auto (server routing, default)",
+    "low":  "Low routing preference",
+    "mid":  "Mid routing preference",
+    "pro":  "High routing preference",
 }
 
 

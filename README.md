@@ -1,7 +1,7 @@
-# weio-cli
+# Weio Coder (`weio-ai` CLI)
 
-An agentic coding assistant that runs on your machine and routes inference
-through your [Weio](https://weio.ai) account.
+Requests in / Results out. A terminal coding assistant that runs on your
+machine and routes inference through your [Weio](https://weio.ai) account.
 
 ## Install
 
@@ -15,9 +15,8 @@ Requires Python 3.9+.
 
 ## Authenticate
 
-Weio Coder is available to signed-in accounts on eligible plans. Sign in with
-Google at your [Weio account](https://app.weio.ai/login) and run `weio login` to
-connect the CLI. For manual setup, create a revocable API key in
+Weio Coder is available to signed-in accounts. Sign in with Google at your
+[Weio account](https://app.weio.ai/login) and run `weio login` to connect the CLI. For manual setup, create a revocable API key in
 [Workspace Keys](https://app.weio.ai/workspace/keys). Check the
 [API documentation](https://weio.ai/docs) for plan access and available endpoints.
 
@@ -27,9 +26,10 @@ weio login --no-browser    # or paste a CLI and coding agent key from Workspace 
 weio whoami
 ```
 
-Open the displayed link, enter the short code, and approve the request in any
-signed-in browser. The code expires after 10 minutes and works once. Device
-sign-in uses the default Weio gateway and creates a revocable key with the
+Open the displayed link, enter the short code, and approve the request in a
+browser signed in with Google. Each code is short-lived and works once. The CLI
+waits up to 10 minutes for approval. Device sign-in uses the default Weio
+gateway and creates a revocable key with the
 chat, documents, and hosted-agent scopes. Hosted-agent runs are currently
 unavailable. For a custom gateway, paste that gateway's key with
 `weio login --no-browser`.
@@ -73,8 +73,8 @@ weio › add a /health route to app.py and run the tests
 ✔ Added /health and confirmed tests pass.
 ```
 
-The agent confines its file tools (**read_file, list_dir, find, search,
-edit_file, write_file, delete_file, move_file**) to the project directory.
+The agent confines its file tools (**read_file, list_dir, tree, find, search,
+git_diff, make_dir, edit_file, write_file, delete_file, move_file**) to the project directory.
 **run_command** starts shell commands in the project directory with your
 OS user permissions. Shell commands can access any path those permissions allow.
 
@@ -129,7 +129,7 @@ prompting. Add `--auto` or `--yolo` to also run shell commands without prompting
 
 ## Updating
 
-weio-cli checks PyPI once a day (fail-silent) and prints a one-line notice when a
+The Weio CLI checks PyPI once a day (fail-silent) and prints a one-line notice when a
 newer version is available. To upgrade:
 
 ```bash
@@ -142,11 +142,11 @@ Disable the check with `WEIO_NO_UPDATE_CHECK=1`.
 
 ## Diagnostics and shell completion
 
-Run `weio doctor` to see the CLI and Python versions, config directory, API key
-presence, and proxy and TLS settings to check. Its anonymous GET reports the
-gateway's HTTP status. A response confirms reachability. Run `weio ping` to
-verify the key. Doctor exits 1 when the base is invalid or the gateway cannot
-be reached.
+Run `weio doctor` to check CLI and Python versions, the config directory, API key
+presence, and proxy and TLS environment settings. Its unauthenticated `GET` reports
+the gateway's HTTP status. A response confirms network reachability to the host.
+Run `weio ping` to verify your key and the gateway response. Doctor exits with
+status 1 when the base URL is invalid or the gateway cannot be reached.
 
 Enable completion for your current shell:
 
@@ -174,8 +174,14 @@ one will ask you to log in). `weio whoami` reports which of these is active.
 
 Using a different OpenAI-compatible endpoint (e.g. a gateway on your LAN)? Point at it with `--base http://HOST:8901/v1`.
 
-Output is billed against your Weio account usage.
+Requests count against your Weio account's monthly compute allowance.
 
+
+## Release 1.0.7
+
+Added `weio doctor` for read-only CLI diagnostics and gateway reachability.
+Added Bash, Zsh, and Fish completion. Updated UTF-8 handling and support for
+`NO_COLOR` and `TERM=dumb`, and clarified CLI documentation and help.
 
 ## Release 1.0.6
 

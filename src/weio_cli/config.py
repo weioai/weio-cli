@@ -33,7 +33,7 @@ AUTH_FIELDS = ("api_key", "key_source", "account_email", "account_tier")
 
 def _dir() -> Path:
     override = os.environ.get("WEIO_CONFIG_DIR")
-    return Path(override) if override is not None else Path.home() / ".weio"
+    return Path(override) if override else Path.home() / ".weio"
 
 
 def _file() -> Path:

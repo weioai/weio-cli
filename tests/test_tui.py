@@ -53,7 +53,7 @@ def test_enter_handler_submits_without_mutating_text():
 
 def test_interactive_coder_creates_prompt_session(monkeypatch, tmp_path):
     prompt_session = tui.PromptSession
-    monkeypatch.setattr(tui, "_TTY", True)
+    monkeypatch.setattr(tui.sys.stdout, "isatty", lambda: True)
     monkeypatch.setattr(tui.sys, "stdin", SimpleNamespace(isatty=lambda: True))
     monkeypatch.setattr(tui, "PromptSession", partial(prompt_session, input=DummyInput(), output=DummyOutput()))
     client = WeioClient("prompt-fixture", "https://fixture.example.test/v1")

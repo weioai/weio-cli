@@ -12,7 +12,7 @@ from typing import Iterator, Optional
 try:
     import httpx
 except ImportError:  # pragma: no cover
-    raise SystemExit("weio-cli requires httpx. Install with: pip install httpx")
+    raise SystemExit("weio-ai requires httpx. Install with: pip install httpx")
 
 from . import __version__
 
@@ -487,7 +487,7 @@ class WeioClient:
         if r.status_code == 401:
             raise WeioError("Authentication failed (401). Check your API key.")
         if r.status_code == 404:
-            raise WeioError(f"No agent named or with id '{name_or_id}'.")
+            raise WeioError(f"Agent '{name_or_id}' was not found, or hosted agent runs are unavailable (404).")
         if r.status_code >= 400:
             raise WeioError(f"Gateway error {r.status_code}.")
         try:

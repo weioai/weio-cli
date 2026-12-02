@@ -22,15 +22,20 @@ def _connection_diagnosis(error: Exception) -> str:
 
 
 def diagnose(args) -> int:
-    key = config.resolve_key(getattr(args, "key", None))
+    key_sources = (
+        getattr(args, "key", None),
+        os.environ.get("WEIO_API_KEY"),
+        config._read_file().get("api_key"),
+    )
+    keys = [key for key in key_sources if isinstance(key, str) and key]
     directory = str(config._dir())
-    if isinstance(key, str) and key:
-        directory = directory.replace(key, "[redacted]")
+    if any(key in directory for key in keys):
+        directory = "[redacted]"
     print(f"Weio CLI: {__version__}")
     print(f"Python: {platform.python_version()}")
     print("Config directory: " + "".join(char if char.isprintable() else ascii(char)[1:-1]
                                           for char in directory))
-    print(f"API key: {'PRESENT' if key else 'ABSENT'}")
+    print(f"API key: {'PRESENT' if keys else 'ABSENT'} (local check only. Run `weio ping` to verify.)")
     proxy = any(os.environ.get(name) for name in (
         "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
         "http_proxy", "https_proxy", "all_proxy", "no_proxy",
@@ -47,9 +52,9 @@ def diagnose(args) -> int:
         print(f"API: UNREACHABLE ({error})")
         return 1
     try:
-        with httpx.Client(timeout=5.0, follow_redirects=False, trust_env=True) as client:
+        with httpx.Client(timeout=5.0, follow_redirects=False, trust_env=True, auth=httpx.Auth()) as client:
             with client.stream("GET", base) as response:
-                print(f"API: REACHABLE (HTTP {response.status_code})")
+                print(f"API: REACHABLE (HTTP {response.status_code}, unauthenticated probe)")
     except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError, ImportError) as error:
         print(f"API: UNREACHABLE ({_connection_diagnosis(error)})")
         return 1

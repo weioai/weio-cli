@@ -434,9 +434,9 @@ def cmd_update(args) -> int:
     from . import updater
     latest = updater.check_for_update(force=True)
     if not latest:
-        print(_c(f"weio-cli {__version__} is up to date.", "success"))
+        print(_c(f"weio-ai {__version__} is up to date.", "success"))
         return 0
-    print(_c(f"Updating weio-cli {__version__} → {latest}…", "prompt"))
+    print(_c(f"Updating weio-ai {__version__} → {latest}…", "prompt"))
     return updater.self_update()
 
 
@@ -599,13 +599,13 @@ def cmd_config(args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     # Shared auth/model flags — accepted both before AND after the subcommand,
     # so `weio --key X ask "q"` and `weio ask "q" --key X` both work.
-    common = argparse.ArgumentParser(add_help=False)
-    # SUPPRESS defaults so a flag given before the subcommand isn't clobbered by
-    # the subparser's default (argparse parents + subparsers share dests).
-    common.add_argument("--key", "-k", default=argparse.SUPPRESS,
-                        help="API key (or set WEIO_API_KEY / run `weio login`)")
-    common.add_argument("--base", default=argparse.SUPPRESS,
-                        help="API base URL (default https://api.weio.ai/v1)")
+    connection = argparse.ArgumentParser(add_help=False)
+    # SUPPRESS defaults preserve values supplied before the subcommand.
+    connection.add_argument("--key", "-k", default=argparse.SUPPRESS,
+                            help="API key (or set WEIO_API_KEY / run `weio login`)")
+    connection.add_argument("--base", default=argparse.SUPPRESS,
+                            help="API base URL (default https://api.weio.ai/v1)")
+    common = argparse.ArgumentParser(add_help=False, parents=[connection])
     common.add_argument("--model", "-m", default=argparse.SUPPRESS, help="Model id (default: auto)")
     common.add_argument("--theme", default=argparse.SUPPRESS,
                         help="CLI theme: weio or terminal (unknown names use weio)")
@@ -619,7 +619,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="weio",
         parents=[common],
-        description="Weio — an agentic coding assistant that routes inference through your Weio account.",
+        description="Weio Coder — Requests in / Results out. A terminal coding assistant that routes inference through your Weio account.",
     )
     p.add_argument("--version", action="version", version=f"weio-cli {__version__}")
 
@@ -652,7 +652,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("ping", parents=[common], help="Check connectivity and key")
     sp.set_defaults(func=cmd_ping)
 
-    sp = sub.add_parser("doctor", parents=[common], help="Diagnose CLI settings and gateway reachability")
+    sp = sub.add_parser("doctor", parents=[connection],
+                        help="Check CLI environment, key presence, and gateway reachability",
+                        description="Read-only diagnostics. The gateway probe sends no API key. "
+                                    "Use weio ping to verify your key.")
     sp.set_defaults(func=cmd_doctor)
 
     sp = sub.add_parser("completion", help="Print a shell completion script")
@@ -671,7 +674,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--dir", "-C", default=".", help="Project directory (default: cwd)")
     sp.set_defaults(func=cmd_tui)
 
-    sp = sub.add_parser("usage", parents=[common], help="Show your token usage and limits")
+    sp = sub.add_parser("usage", parents=[common], help="Show your account usage and limits")
     sp.set_defaults(func=cmd_usage)
 
     sp = sub.add_parser("ledger", parents=[common], help="Show the organization work ledger (when org access is enabled)")
@@ -681,10 +684,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--all", action="store_true", help="Show up to 100 entries instead of 15 open entries")
     sp.set_defaults(func=cmd_ledger)
 
-    sp = sub.add_parser("update", parents=[common], help="Update weio-cli to the latest version")
+    sp = sub.add_parser("update", parents=[common], help="Update weio-ai to the latest version")
     sp.set_defaults(func=cmd_update)
 
-    sp = sub.add_parser("code", parents=[common], help="Run an agent task non-interactively")
+    sp = sub.add_parser("code", parents=[common], help="Run an agent task non-interactively (auto-applies file edits)")
     sp.add_argument("message")
     sp.add_argument("--dir", "-C", default=".", help="Project directory (default: cwd)")
     sp.add_argument("--auto", action="store_true",
@@ -739,8 +742,9 @@ def main(argv=None) -> int:
         argv = ["code", *argv]
 
     args = parser.parse_args(argv)
-    from . import settings as settings_mod
-    themes.set_active_theme(getattr(args, "theme", None) or settings_mod.load().get("theme"))
+    if args.command not in ("doctor", "completion"):
+        from . import settings as settings_mod
+        themes.set_active_theme(getattr(args, "theme", None) or settings_mod.load().get("theme"))
     if yolo:
         args.yolo = True
     if not getattr(args, "command", None):

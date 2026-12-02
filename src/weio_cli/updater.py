@@ -1,7 +1,7 @@
 """Update checking + self-update.
 
 A throttled, fail-silent check against PyPI (once per day) tells the user when a
-newer weio-cli is published. `weio update` upgrades in place. Disable the check
+newer weio-ai release is published. `weio update` upgrades in place. Disable the check
 with WEIO_NO_UPDATE_CHECK=1.
 """
 from __future__ import annotations
@@ -11,18 +11,14 @@ import os
 import subprocess
 import sys
 import time
-from pathlib import Path
 from typing import Optional
 
-from . import __version__
+from . import __version__, config
 
 INDEX_JSON = os.environ.get("WEIO_UPDATE_INDEX", "https://pypi.org/pypi/weio-ai/json")
 _CACHE_NAME = "update_check.json"
 _TTL_HOURS = 24
 
-
-def _cache_dir() -> Path:
-    return Path(os.environ.get("WEIO_CONFIG_DIR", str(Path.home() / ".weio")))
 
 
 def _parse_version(v: str) -> tuple:
@@ -64,11 +60,11 @@ def check_for_update(current: str = __version__, *, ttl_hours: int = _TTL_HOURS,
     if os.environ.get("WEIO_NO_UPDATE_CHECK") == "1":
         return None
     try:
-        cache = _cache_dir() / _CACHE_NAME
+        cache = config._dir() / _CACHE_NAME
         data = {}
         if cache.exists():
             try:
-                data = json.loads(cache.read_text())
+                data = json.loads(cache.read_text(encoding="utf-8"))
             except Exception:
                 data = {}
         now = time.time()
@@ -80,8 +76,8 @@ def check_for_update(current: str = __version__, *, ttl_hours: int = _TTL_HOURS,
             if fetched:
                 latest = fetched
                 try:
-                    cache.parent.mkdir(parents=True, exist_ok=True)
-                    cache.write_text(json.dumps({"last_check": now, "latest": latest}))
+                    cache.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    cache.write_text(json.dumps({"last_check": now, "latest": latest}), encoding="utf-8")
                 except Exception:
                     pass
 
@@ -97,12 +93,12 @@ def update_notice(current: str = __version__) -> Optional[str]:
     latest = check_for_update(current)
     if not latest:
         return None
-    return (f"weio-cli {latest} is available (you have {current}). "
+    return (f"weio-ai {latest} is available (you have {current}). "
             f"Update with: weio update")
 
 
 def self_update(pre: bool = False) -> int:
-    """Upgrade weio-cli.
+    """Upgrade weio-ai.
 
     On Windows the running weio.exe is file-locked, so an in-place `pip install
     --upgrade` fails halfway and leaves a broken install. There we launch a

@@ -54,7 +54,7 @@ _CRAFTSMANSHIP_AND_API = """CRAFTSMANSHIP (judged on quality, not just "does it 
 
 THE WEIO API (when a task says "connect to the Weio API" / "serve my company data"):
 - Base https://api.weio.ai/v1 (OpenAI-compatible). Auth: header `Authorization: Bearer <weio_sk_ key>`. Key is in env WEIO_API_KEY or ~/.weio/config.json — read at runtime, NEVER hardcode.
-- Endpoints: GET /v1/models · GET /v1/usage (daily tokens+limits+tier — great for a dashboard) · GET /v1/documents (saved docs/records = "company data") · POST /v1/chat/completions (model e.g. "weio-focus").
+- Endpoints: GET /v1/models · GET /v1/usage (daily tokens+limits+tier — great for a dashboard) · GET /v1/documents (saved docs/records = "company data") · POST /v1/chat/completions (use "auto" or an active model ID from GET /v1/models).
 - Hosted /v1/agents runs are not available yet (404 coming_soon).
 - Dashboard pattern: pull /v1/usage + /v1/documents for real content. Inject the key at serve time or proxy server-side so it isn't exposed in the page. Real loading/empty/error states."""
 
@@ -295,7 +295,7 @@ class Agent:
         self.max_tokens = int(settings.get("max_tokens", 4096))
         self._failed_cmds: dict[str, int] = {}
         # Smart escalation: the agent runs on the configured workhorse model and
-        # spends a frontier (Weio Insight) call only when a step truly needs it —
+        # spends a higher-effort call only when a step truly needs it —
         # so high-tier credits are used sparingly, not on every routine step.
         self._escalate_next = False
         self._native_nudges = 0

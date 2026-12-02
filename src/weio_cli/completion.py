@@ -62,6 +62,10 @@ def _posix_candidates(routes, transitions, value_options):
     return "\n".join([*lines, "  esac", "}", ""])
 
 
+def _fish_quote(value):
+    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
 def _fish(routes, transitions, value_options):
     lines = [
         "function _weio_at",
@@ -79,7 +83,7 @@ def _fish(routes, transitions, value_options):
         "                return 1",
         "            case '--*=*'",
         "                continue",
-        "            case " + " ".join(map(quote, value_options)),
+        "            case " + " ".join(map(_fish_quote, value_options)),
         "                set pending 1",
         "            case '-*'",
         "                continue",
@@ -87,7 +91,7 @@ def _fish(routes, transitions, value_options):
         '                switch "$route:$word"',
     ]
     for token, route in transitions.items():
-        lines.extend([f"                    case {quote(token)}", f"                        set route {quote(route)}"])
+        lines.extend([f"                    case {_fish_quote(token)}", f"                        set route {_fish_quote(route)}"])
     lines.extend([
         "                end",
         "        end",
@@ -96,17 +100,20 @@ def _fish(routes, transitions, value_options):
         "end",
     ])
     for route, (words, options) in routes.items():
-        prefix = f"complete -c weio -n {quote('_weio_at ' + route)}"
+        prefix = f"complete -c weio -n {_fish_quote('_weio_at ' + _fish_quote(route))}"
         if words:
-            lines.append(f"{prefix} -f -a {quote(' '.join(words))}")
+            expressions = ' '.join(map(_fish_quote, words))
+            lines.append(f"{prefix} -f -a {_fish_quote(expressions)}")
         for flag, takes_value in options.items():
             option = "-l" if flag.startswith("--") else "-s"
             required = " -r" if takes_value else ""
-            lines.append(f"{prefix} {option} {quote(flag.lstrip('-'))}{required}")
+            lines.append(f"{prefix} {option} {_fish_quote(flag.lstrip('-'))}{required}")
     return "\n".join([*lines, ""])
 
 
 def render_completion(parser, shell):
+    if shell not in ("bash", "zsh", "fish"):
+        raise ValueError("unsupported completion shell")
     routes, transitions, value_options = _inventory(parser)
     if shell == "fish":
         return _fish(routes, transitions, value_options)
@@ -114,19 +121,28 @@ def render_completion(parser, shell):
     if shell == "bash":
         return candidates + '''\
 _weio_complete() {
-  local candidates
+  local IFS=$' \t\n' candidates candidate
+  COMPREPLY=()
+  (( COMP_CWORD > 0 )) || return 0
   candidates=$(_weio_candidates "${COMP_WORDS[@]:1:COMP_CWORD-1}")
-  COMPREPLY=( $(compgen -W "$candidates" -- "${COMP_WORDS[COMP_CWORD]}") )
+  while IFS= read -r candidate; do
+    COMPREPLY+=("$candidate")
+  done < <(compgen -W "$candidates" -- "${COMP_WORDS[COMP_CWORD]}")
 }
 complete -F _weio_complete weio
 '''
     return "#compdef weio\n" + candidates + '''\
 _weio_complete() {
+  (( CURRENT > 1 )) || return 0
   local candidates
   candidates=$(_weio_candidates "${words[@]:1:$((CURRENT - 2))}")
   local -a matches
   matches=( ${=candidates} )
   compadd -- "${matches[@]}"
 }
-compdef _weio_complete weio
+if [[ $ZSH_EVAL_CONTEXT == *:file ]]; then
+    compdef _weio_complete weio
+else
+    _weio_complete "$@"
+fi
 '''

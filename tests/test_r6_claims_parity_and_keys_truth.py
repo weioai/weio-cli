@@ -5,12 +5,15 @@ import io
 import json
 import re
 import sys
+
+import httpx
+import pytest
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "src"))
 
-from weio_cli import agent, cli, tui  # noqa: E402
+from weio_cli import agent, cli, client, tui  # noqa: E402
 
 BARE_KEYS_URL_RE = re.compile(r"https://app\.weio\.ai/keys(?![/\w-])")
 
@@ -37,7 +40,7 @@ def test_readme_uses_account_onboarding_without_stale_launch_claims():
     assert ("closed " + "beta") not in (ROOT_DIR / "src/weio_cli/cli.py").read_text(encoding="utf-8").lower()
     assert "weio login                 # get a short code" in readme
     assert "sign in with google" in normalized
-    assert "eligible plans" in normalized
+    assert "weio coder is available to signed-in accounts" in normalized
     assert "https://app.weio.ai/cli/device" in readme
     for forbidden in (
         "is live now",
@@ -71,7 +74,7 @@ def test_readme_distinguishes_edit_approval_and_shell_permissions():
     assert "default `suggest` approval, file edits are shown as a diff and require confirmation" in readme
     assert "default to `auto-edit` and apply file edits without prompting" in readme
     assert "Add `--auto` or `--yolo` to also run shell commands without prompting" in readme
-    for name in ("find", "delete_file", "move_file"):
+    for name in ("tree", "find", "git_diff", "make_dir", "delete_file", "move_file"):
         assert name in readme
     assert "Shell commands can access any path those permissions allow." in readme
     assert "Model selection defaults to `auto` (server routing)" in readme
@@ -148,3 +151,36 @@ def test_agent_help_and_prompt_describe_hosted_and_org_availability():
     assert "POST /v1/agents" not in prompt
     assert "like " + "Claude Code" not in (agent.__doc__ or "") + (tui.__doc__ or "")
     assert tui._agent_model("") == "auto"
+
+
+def test_readme_describes_current_release_and_doctor_limitations():
+    readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+    text = " ".join(readme.split())
+    assert "Requests in / Results out" in readme
+    assert "## Release 1.0.7" in readme and "## Release 1.0.6" in readme
+    assert "unauthenticated `GET`" in text
+    assert "Run `weio ping` to verify your key and the gateway response." in text
+    assert "waits up to 10 minutes" in text
+    assert "expires after 10 minutes" not in text
+    assert "monthly compute allowance" in text
+
+
+def test_tui_labels_describe_routing_without_model_promises():
+    label_text = " ".join(tui.MODEL_LABELS.values())
+    for old_label in ("Pulse", "Focus", "Insight", "cheapest", "deepest"):
+        assert old_label not in label_text
+    assert "(server routing, default)" in tui.MODEL_LABELS["auto"]
+    assert "routing preference" in tui.HELP
+    assert "when org access is enabled" in tui.HELP
+    prompt = agent.system_prompt(Path("."))
+    assert 'use "auto" or an active model ID from GET /v1/models' in prompt
+    assert "weio-focus" not in prompt
+
+
+def test_hosted_agent_404_includes_service_availability(monkeypatch):
+    def unavailable(url, **kwargs):
+        assert url == "https://example.test/v1/agents/fixture/run"
+        return httpx.Response(404, json={"error": {"code": "coming_soon"}})
+    monkeypatch.setattr(httpx, "post", unavailable)
+    with pytest.raises(client.WeioError, match="hosted agent runs are unavailable"):
+        client.WeioClient("fixture", "https://example.test/v1").run_agent("fixture")

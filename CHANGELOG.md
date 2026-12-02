@@ -2,10 +2,10 @@
 
 ## 1.0.7
 
-- Carry forward the reviewed 1.0.6 onboarding and help copy. Shell completion offers the documented login options.
 - Add `weio doctor` for read-only CLI diagnostics and gateway reachability.
 - Add shell completion scripts for Bash, Zsh, and Fish.
-- Read config and settings as UTF-8, respect terminal color preferences, and keep CLI output readable in legacy encodings.
+- Read config, settings, and the update cache as UTF-8, respect `NO_COLOR`, `TERM=dumb`, and redirected output, and keep CLI output readable in legacy encodings.
+- Clarify onboarding, approval modes, tool access, and CLI help to match supported features.
 
 ## 1.0.6
 

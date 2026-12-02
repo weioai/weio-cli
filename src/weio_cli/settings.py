@@ -41,7 +41,7 @@ def load() -> dict:
 
 
 def save(data: dict) -> Path:
-    _dir().mkdir(parents=True, exist_ok=True)
+    _dir().mkdir(mode=0o700, parents=True, exist_ok=True)
     clean = {k: v for k, v in data.items() if k in _VALID_KEYS}
     clean["theme"] = themes.normalize_theme(clean.get("theme"))
     _file().write_text(json.dumps(clean, indent=2), encoding="utf-8")
