@@ -1,0 +1,70 @@
+# weio-ai 1.0.6 release runbook
+
+Publication is `blocked:needs-patrick`. Patrick's authorization is required for the exact candidate below. TestPyPI rehearsal, production upload, and yank steps are operator procedures. Their local preflight can run without credentials.
+
+The candidate was built from `53ae29143a4c582af3cc4b62c269432a64c90e68`. The five-version [install matrix](INSTALL-MATRIX.md) qualifies this exact wheel and source distribution.
+
+| File | SHA-256 |
+| --- | --- |
+| `weio_ai-1.0.6-py3-none-any.whl` | `72ea57f12492ae9442beb87a28dc0be6ea739612726ba3367c6c22ae9280ce44` |
+| `weio_ai-1.0.6.tar.gz` | `27385a83ec1a15e66b383dec436299d4d2f11f65689736e8ea0748a98b0880bc` |
+
+## Local preflight
+
+Run in the same shell immediately before an authorized rehearsal or release. Both filenames and digests are literal so substituting a different local manifest cannot change the candidate.
+
+```bash
+set -euo pipefail
+lane=/home/counsel/weio-runs/grokbot-longhorizon/lanes/cli-pypi
+python="$lane/venv/bin/python"
+matrix="$lane/expanded-release-matrix"
+cd "$matrix/qualified-dist"
+printf '%s  %s\n' \
+  72ea57f12492ae9442beb87a28dc0be6ea739612726ba3367c6c22ae9280ce44 weio_ai-1.0.6-py3-none-any.whl \
+  27385a83ec1a15e66b383dec436299d4d2f11f65689736e8ea0748a98b0880bc weio_ai-1.0.6.tar.gz |
+  sha256sum -c -
+"$python" -B -m twine check --strict weio_ai-1.0.6-py3-none-any.whl weio_ai-1.0.6.tar.gz
+```
+
+## TestPyPI rehearsal
+
+Use the approved TestPyPI publishing identity. Run the local preflight, upload the two named files to TestPyPI, and then run the download and smoke section with the TestPyPI index. Keep TestPyPI credentials out of command arguments and receipts. Resolve any existing version collision before sending a file. [TestPyPI guide](https://packaging.python.org/en/latest/guides/using-testpypi/)
+
+```bash
+"$python" -B -m twine upload --non-interactive --repository-url https://test.pypi.org/legacy/ \
+  weio_ai-1.0.6-py3-none-any.whl weio_ai-1.0.6.tar.gz
+index=https://test.pypi.org/simple/
+```
+
+## Production upload
+
+After Patrick authorizes publication, run the local preflight with the approved PyPI publishing identity and confirm whether PyPI already has 1.0.6. If a prior upload may have sent either file, inspect the recorded filenames and digests before any new attempt. The upload targets only these two files. [Twine documentation](https://twine.readthedocs.io/en/stable/)
+
+```bash
+"$python" -B -m twine upload --non-interactive --repository-url https://upload.pypi.org/legacy/ \
+  weio_ai-1.0.6-py3-none-any.whl weio_ai-1.0.6.tar.gz
+index=https://pypi.org/simple/
+```
+
+## Download and smoke from the selected index
+
+After the chosen publication succeeds, verify that its version page lists both files. The download commands require the approved hashes and fetch the wheel and sdist separately. The smoke runner installs both from the download directory in fresh environments using the local wheelhouse for dependencies. Record filenames, digests, Python version, and the smoke results. [pip download](https://pip.pypa.io/en/stable/cli/pip_download/)
+
+```bash
+download="$(mktemp -d)"
+printf '%s\n' 'weio-ai==1.0.6 --hash=sha256:72ea57f12492ae9442beb87a28dc0be6ea739612726ba3367c6c22ae9280ce44 --hash=sha256:27385a83ec1a15e66b383dec436299d4d2f11f65689736e8ea0748a98b0880bc' > "$download/requirements.txt"
+"$python" -B -m pip --isolated --disable-pip-version-check download --no-cache-dir \
+  --index-url "$index" --no-deps --only-binary=:all: --require-hashes \
+  --dest "$download" -r "$download/requirements.txt"
+"$python" -B -m pip --isolated --disable-pip-version-check download --no-cache-dir \
+  --index-url "$index" --no-deps --no-binary=:all: --no-build-isolation --require-hashes \
+  --dest "$download" -r "$download/requirements.txt"
+cp "$matrix/qualified-dist/SHA256SUMS" "$download/SHA256SUMS"
+(cd "$download" && sha256sum -c SHA256SUMS)
+"$python" -B "$lane/repo/tests/check_install_matrix.py" /usr/bin/python3.12 \
+  "$download" "$matrix/wheelhouses/3.12"
+```
+
+## Rollback and yank
+
+If a digest, installation, or smoke check fails after publication, stop the release and record the failure privately. With Patrick's authorization, open the [weio-ai releases page](https://pypi.org/manage/project/weio-ai/releases/), select **Options → Yank** for exactly 1.0.6, enter an approved reason, and confirm. Verify the yanked marker on the public release page. PyPI yanking applies to the whole release, and an exact version pin can still resolve it. If 1.0.5 is still the approved non-yanked fallback, run `python -m pip install --index-url https://pypi.org/simple/ "weio-ai==1.0.5"` in the affected environment, then verify `weio --version` and `weio --help`. Qualify any replacement under a new version. [PyPI yanking guide](https://docs.pypi.org/project-management/yanking/)
