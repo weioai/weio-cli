@@ -110,16 +110,21 @@ def _exchange(http: httpx.Client, origin: str, timeout: float, open_browser: boo
             )
         except httpx.TransportError:
             continue
-        if time.monotonic() >= deadline:
-            break
+        deadline_reached = time.monotonic() >= deadline
         data = body["data"]
-        error = body.get("error")
         if status == 200 and body.get("success") is True and data.get("status") == "approved":
             key = data.get("key")
             if (not _scoped(data) or not _match(DEVICE_KEY, key)
                     or ("api_key" in data and data["api_key"] != key)):
                 raise ValueError("invalid device credential response")
+            if deadline_reached:
+                print(f"Device approval arrived at or after the sign-in deadline. {UNUSED_DEVICE_KEY_HINT}",
+                      file=sys.stderr)
+                return None
             return key
+        if deadline_reached:
+            break
+        error = body.get("error")
         if status == 202 and error == "authorization_pending":
             continue
         if status == 429 and error in ("slow_down", "rate_limited"):
@@ -136,7 +141,7 @@ def _exchange(http: httpx.Client, origin: str, timeout: float, open_browser: boo
             print("Device sign-in was refused. Run `weio login` to start again.", file=sys.stderr)
         return None
 
-    print("Device sign-in timed out before approval.", file=sys.stderr)
+    print("Device sign-in timed out without a verified approval.", file=sys.stderr)
     return None
 
 

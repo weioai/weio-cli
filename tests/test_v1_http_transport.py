@@ -154,8 +154,13 @@ def test_cli_read_endpoints_accept_only_the_allowed_bearer(
     assert "private fixture refusal" not in output.out + output.err
 
 
-@pytest.mark.parametrize("models_status,usage_status", [(200, 200), (401, 200), (200, 403), (200, 503)])
-def test_device_login_verifies_issued_key_before_saving(monkeypatch, capsys, models_status, usage_status):
+@pytest.mark.parametrize("models_status,usage_status,approval_delay", [
+    (200, 200, 0), (401, 200, 0), (200, 403, 0), (200, 503, 0),
+    (None, None, 1), (None, None, 2),
+], ids=["verified", "models-401", "usage-403", "usage-503", "at-deadline", "after-deadline"])
+def test_device_login_verifies_issued_key_before_saving(
+    monkeypatch, capsys, models_status, usage_status, approval_delay
+):
     origin = "http://127.0.0.1:8913"
     key = "weio_sk_" + "B" * 43
     device_code = "weio_dc_" + "A" * 43
@@ -179,12 +184,13 @@ def test_device_login_verifies_issued_key_before_saving(monkeypatch, capsys, mod
         if route == start:
             return httpx.Response(200, json={"success": True, "data": {
                 "device_code": device_code, "user_code": "ABCD-2345", "verification_uri": origin + "/cli/device",
-                "expires_in": 600, "interval": 5, "key_type": "cli_agent", "scopes": device_login.SCOPES,
+                "expires_in": 11, "interval": 5, "key_type": "cli_agent", "scopes": device_login.SCOPES,
             }})
         if route == poll:
             if pending:
                 pending = False
                 return httpx.Response(202, json={"error": "authorization_pending", "data": {}})
+            now[0] += approval_delay
             return httpx.Response(200, json={"success": True, "data": {
                 "status": "approved", "key": key, "key_type": "cli_agent", "scopes": device_login.SCOPES,
             }})
@@ -198,7 +204,9 @@ def test_device_login_verifies_issued_key_before_saving(monkeypatch, capsys, mod
     with http_gateway(monkeypatch, respond) as requests:
         assert cli.main(["login", "--device", "--no-browser", "--base", origin + "/v1"]) == (0 if success else 1)
 
-    expected = [("POST", start), ("POST", poll), ("POST", poll), ("GET", "/v1/models")]
+    expected = [("POST", start), ("POST", poll), ("POST", poll)]
+    if models_status is not None:
+        expected.append(("GET", "/v1/models"))
     if models_status == 200:
         expected.append(("GET", "/v1/usage"))
     assert [(method, route) for method, route, _, _ in requests] == expected
@@ -215,3 +223,5 @@ def test_device_login_verifies_issued_key_before_saving(monkeypatch, capsys, mod
     else:
         assert path.read_bytes() == before
         assert "revoke the unused “Weio CLI (device code)” key" in output.err
+        if models_status is None:
+            assert "approval arrived at or after the sign-in deadline" in output.err
