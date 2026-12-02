@@ -24,6 +24,10 @@ SCOPES = ["chat", "documents", "agents"]
 MIN_INTERVAL = 5
 MAX_INTERVAL = 30
 MAX_TTL = 600
+UNUSED_DEVICE_KEY_HINT = (
+    "If sign-in did not complete, revoke the unused “Weio CLI (device code)” key in Settings → API keys "
+    "before trying again."
+)
 
 
 def _origin(api_base: str) -> Optional[str]:
@@ -125,9 +129,7 @@ def _exchange(http: httpx.Client, origin: str, timeout: float, open_browser: boo
             ) else min(MAX_INTERVAL, interval + MIN_INTERVAL)
             continue
         if status == 410:
-            print("This device code was already used. If sign-in did not complete, revoke the unused "
-                  "“Weio CLI (device code)” key in Settings → API keys before trying again.",
-                  file=sys.stderr)
+            print(f"This device code was already used. {UNUSED_DEVICE_KEY_HINT}", file=sys.stderr)
         elif error == "expired_token" or data.get("status") == "expired":
             print("The device code expired. Run `weio login` to start again.", file=sys.stderr)
         else:

@@ -89,6 +89,14 @@ def _read_login_key() -> str:
     return sys.stdin.readline().strip()
 
 
+def _login_verification_failure(message: str, source: str | None) -> int:
+    print(_c(message, "error"), file=sys.stderr)
+    if source == "device":
+        from .device_login import UNUSED_DEVICE_KEY_HINT
+        print(_c(UNUSED_DEVICE_KEY_HINT, "warning"), file=sys.stderr)
+    return 1
+
+
 def cmd_login(args) -> int:
     cli_key = getattr(args, "key", None) or getattr(args, "api_key", None)
     cli_base = getattr(args, "base", None)
@@ -154,19 +162,22 @@ def cmd_login(args) -> int:
     except WeioError:
         ok = False
     if not ok:
-        print(_c("Sign-in could not be verified. Existing saved credentials were not changed. "
-                 "Check the key and gateway, then try again.", "error"), file=sys.stderr)
-        return 1
+        return _login_verification_failure(
+            "Sign-in could not be verified. Existing saved credentials were not changed. "
+            "Check the key and gateway, then try again.", source,
+        )
     try:
         identity = probe.whoami()
     except WeioAuthError:
-        print(_c("Account authentication was refused. Existing saved credentials were not changed.", "error"), file=sys.stderr)
-        return 1
+        return _login_verification_failure(
+            "Account authentication was refused. Existing saved credentials were not changed.", source,
+        )
     except WeioError:
         # Login requires both account endpoints to agree. Usage metadata may be
         # optional later, but unavailable identity cannot replace a saved login.
-        print(_c("Account details are unavailable. Existing saved credentials were not changed. Try again later.", "error"), file=sys.stderr)
-        return 1
+        return _login_verification_failure(
+            "Account details are unavailable. Existing saved credentials were not changed. Try again later.", source,
+        )
 
     path = config.save(key=key, base=cli_base, source=source,
                        account_email=identity.get("email"), account_tier=identity.get("tier"))

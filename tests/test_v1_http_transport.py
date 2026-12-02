@@ -8,11 +8,12 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
-from weio_cli import cli
+from weio_cli import cli, config, device_login
 
 
 pytestmark = pytest.mark.skipif(not hasattr(socketserver, "UnixStreamServer"), reason="Unix sockets are unavailable")
@@ -66,6 +67,12 @@ def http_gateway(monkeypatch, respond):
             thread.start()
             try:
                 with httpx.Client(transport=httpx.HTTPTransport(uds=address), trust_env=False) as client:
+                    original_client = httpx.Client
+
+                    def device_client(**options):
+                        return original_client(transport=httpx.HTTPTransport(uds=address), **options)
+
+                    local.setattr(httpx, "Client", device_client)
                     local.setattr(httpx, "get", client.get)
                     local.setattr(httpx, "stream", client.stream)
                     yield requests
@@ -145,3 +152,66 @@ def test_cli_read_endpoints_accept_only_the_allowed_bearer(
     assert (expected_output in output.out) is (observed_status == 200)
     assert key not in output.out + output.err
     assert "private fixture refusal" not in output.out + output.err
+
+
+@pytest.mark.parametrize("models_status,usage_status", [(200, 200), (401, 200), (200, 403), (200, 503)])
+def test_device_login_verifies_issued_key_before_saving(monkeypatch, capsys, models_status, usage_status):
+    origin = "http://127.0.0.1:8913"
+    key = "weio_sk_" + "B" * 43
+    device_code = "weio_dc_" + "A" * 43
+    start = "/api/public/cli/device/start"
+    poll = "/api/public/cli/device/poll"
+    now = [0.0]
+    pending = True
+    path = config.save(key="previous-fixture", source="api_key", account_email="previous@example.test")
+    before = path.read_bytes()
+
+    def sleep(delay):
+        now[0] += delay
+
+    monkeypatch.setenv("WEIO_DEVICE_TEST_LOOPBACK", "1")
+    monkeypatch.setattr(device_login, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=sleep))
+    monkeypatch.setattr(device_login.webbrowser, "open", lambda *_: pytest.fail("browser launch requested"))
+
+    def respond(_method, route, authorization, _body):
+        nonlocal pending
+        assert path.read_bytes() == before
+        if route == start:
+            return httpx.Response(200, json={"success": True, "data": {
+                "device_code": device_code, "user_code": "ABCD-2345", "verification_uri": origin + "/cli/device",
+                "expires_in": 600, "interval": 5, "key_type": "cli_agent", "scopes": device_login.SCOPES,
+            }})
+        if route == poll:
+            if pending:
+                pending = False
+                return httpx.Response(202, json={"error": "authorization_pending", "data": {}})
+            return httpx.Response(200, json={"success": True, "data": {
+                "status": "approved", "key": key, "key_type": "cli_agent", "scopes": device_login.SCOPES,
+            }})
+        assert authorization == f"Bearer {key}"
+        if route == "/v1/models":
+            return httpx.Response(models_status, json={"object": "list", "data": [{"id": "auto"}]})
+        assert route == "/v1/usage"
+        return httpx.Response(usage_status, json={"email": "approved@example.test", "tier": "solo"})
+
+    success = models_status == usage_status == 200
+    with http_gateway(monkeypatch, respond) as requests:
+        assert cli.main(["login", "--device", "--no-browser", "--base", origin + "/v1"]) == (0 if success else 1)
+
+    expected = [("POST", start), ("POST", poll), ("POST", poll), ("GET", "/v1/models")]
+    if models_status == 200:
+        expected.append(("GET", "/v1/usage"))
+    assert [(method, route) for method, route, _, _ in requests] == expected
+    assert all(authorization is None for _, _, authorization, _ in requests[:3])
+    assert all(json.loads(body) == {"device_code": device_code} for _, _, _, body in requests[1:3])
+    output = capsys.readouterr()
+    assert key not in output.out + output.err and device_code not in output.out + output.err
+    if success:
+        saved = json.loads(path.read_bytes())
+        assert saved["api_key"] == key and saved["key_source"] == "device"
+        assert saved["account_email"] == "approved@example.test"
+        assert (path.stat().st_mode & 0o777) == 0o600
+        assert "revoke the unused" not in output.err
+    else:
+        assert path.read_bytes() == before
+        assert "revoke the unused “Weio CLI (device code)” key" in output.err

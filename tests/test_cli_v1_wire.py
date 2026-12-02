@@ -293,6 +293,7 @@ def test_login_usage_failure_preserves_the_previous_saved_identity(
     assert "Existing saved credentials were not changed." in output.err
     assert "new-candidate-fixture" not in output.out + output.err
     assert "private identity fixture detail" not in output.err
+    assert "revoke the unused" not in output.err
 
 
 @pytest.mark.parametrize("command", ["login", "whoami"])
