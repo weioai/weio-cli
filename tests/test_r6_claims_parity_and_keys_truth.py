@@ -30,11 +30,11 @@ def test_r6_cli_source_uses_workspace_keys_and_excludes_bare_404_keys_url():
 def test_readme_uses_account_onboarding_without_stale_launch_claims():
     readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
     normalized = " ".join(readme.lower().split())
-    assert "closed beta" not in normalized
-    assert "purchases are paused" not in normalized
+    assert ("closed " + "beta") not in normalized
+    assert ("purchases are " + "paused") not in normalized
     assert "https://app.weio.ai/login" in readme
     assert "https://weio.ai/docs" in readme
-    assert "closed beta" not in (ROOT_DIR / "src/weio_cli/cli.py").read_text(encoding="utf-8").lower()
+    assert ("closed " + "beta") not in (ROOT_DIR / "src/weio_cli/cli.py").read_text(encoding="utf-8").lower()
     assert "weio login                 # get a short code" in readme
     assert "weio login --loopback" in readme
     assert "https://app.weio.ai/cli/device" in readme

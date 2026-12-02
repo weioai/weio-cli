@@ -67,10 +67,12 @@ def package_pair(tmp_path):
     sdist = tmp_path / f"{prefix}.tar.gz"
     wheel = tmp_path / f"{prefix}-py3-none-any.whl"
 
-    def write(wheel_metadata=metadata):
+    def write(wheel_metadata=metadata, *, source=None, wheel_members=None):
         source_members = {"README.md": readme, "PKG-INFO": metadata,
+                          "CHANGELOG.md": b"# Changelog\n\n## 1.0.6\n",
                           "src/weio_cli/__init__.py": b"__version__ = '1.0.6'\n"}
         source_members.update({f"tests/{name}": b"" for name in check_packaged_cli.FIXTURES})
+        source_members.update(source or {})
         with tarfile.open(sdist, "w:gz") as package:
             for name, data in source_members.items():
                 member = tarfile.TarInfo(f"{prefix}/{name}")
@@ -78,7 +80,10 @@ def package_pair(tmp_path):
                 package.addfile(member, io.BytesIO(data))
         with zipfile.ZipFile(wheel, "w") as package:
             package.writestr(f"{prefix}.dist-info/METADATA", wheel_metadata)
-            package.writestr("weio_cli/__init__.py", source_members["src/weio_cli/__init__.py"])
+            members = {"weio_cli/__init__.py": source_members["src/weio_cli/__init__.py"]}
+            members.update(wheel_members or {})
+            for name, data in members.items():
+                package.writestr(name, data)
         return wheel, sdist
 
     return write, metadata
@@ -86,7 +91,9 @@ def package_pair(tmp_path):
 
 def test_accepts_matching_package_metadata(package_pair):
     write, _ = package_pair
-    check_packaged_cli.packaged_metadata_match(*write())
+    pair = write()
+    check_packaged_cli.packaged_metadata_match(*pair)
+    check_packaged_cli.packaged_release_match(*pair)
 
 
 @pytest.mark.parametrize("before,after,error", [
@@ -104,3 +111,23 @@ def test_rejects_package_metadata_drift_before_install(package_pair, monkeypatch
     monkeypatch.setattr(check_packaged_cli.subprocess, "run", unexpected_install)
     with pytest.raises(ValueError, match=error):
         check_packaged_cli.run_contract(wheel, sdist)
+
+
+@pytest.mark.parametrize("overrides,message", [
+    ({"wheel_members": {"weio_cli/cli.py": b"Closed " b"beta"}}, "retired copy in wheel"),
+    ({"source": {"docs/guide.md": b"Purchases are\n" b"paused"}}, "retired copy in sdist"),
+    ({"source": {"CHANGELOG.md": b"## 1.0.5\n\n## 1.0.6\n"}}, "expected changelog version"),
+    ({"source": {"src/weio_cli/__init__.py": b"__version__ = '1.0.5'\n"}}, "expected module version"),
+])
+def test_rejects_retired_package_copy_and_version_drift(package_pair, overrides, message):
+    write, _ = package_pair
+    with pytest.raises(ValueError, match=message):
+        check_packaged_cli.packaged_release_match(*write(**overrides))
+
+
+def test_retired_development_classifier_refused(package_pair):
+    write, metadata = package_pair
+    retired = metadata.replace(b"Version: 1.0.6\n",
+                               b"Version: 1.0.6\nClassifier: Development Status :: 4 - Beta\n")
+    with pytest.raises(ValueError, match="retired development status classifier"):
+        check_packaged_cli.packaged_release_match(*write(retired))

@@ -7,9 +7,11 @@ import re
 import subprocess
 import sys
 import tarfile
+import tomllib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from check_packaged_cli import RELEASE_VERSION
 from check_release_payload import sha256
 
 
@@ -33,6 +35,9 @@ def check_commit(commit, test_pythons):
         with tarfile.open(fileobj=io.BytesIO(snapshot)) as archive:
             archive.extractall(source, filter="data")
 
+        with (source / "pyproject.toml").open("rb") as project:
+            if tomllib.load(project)["project"]["version"] != RELEASE_VERSION:
+                raise ValueError(f"expected pyproject version {RELEASE_VERSION}")
         out = root / "dist"
         build = subprocess.run(
             [sys.executable, "-B", "-m", "build", "--no-isolation", "--outdir", out],
