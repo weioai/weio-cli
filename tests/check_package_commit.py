@@ -1,4 +1,4 @@
-"""Build a trusted local commit offline and verify its installed CLI contract."""
+"""Build a trusted local commit offline and run its archived CLI contract verifier."""
 
 import argparse
 import io
@@ -35,6 +35,11 @@ def check_commit(commit, test_pythons):
         with tarfile.open(fileobj=io.BytesIO(snapshot)) as archive:
             archive.extractall(source, filter="data")
 
+        checker = source / "tests/check_packaged_cli.py"
+        if not checker.is_file():
+            raise ValueError("the pinned commit does not include tests/check_packaged_cli.py")
+        print(f"Pinned verifier SHA256 {sha256(checker.read_bytes())}", flush=True)
+
         with (source / "pyproject.toml").open("rb") as project:
             if tomllib.load(project)["project"]["version"] != RELEASE_VERSION:
                 raise ValueError(f"expected pyproject version {RELEASE_VERSION}")
@@ -53,7 +58,6 @@ def check_commit(commit, test_pythons):
         subprocess.run([sys.executable, "-B", "-m", "twine", "check", "--strict", wheel.name, sdist.name],
                        cwd=out, env=env, check=True)
 
-        checker = repo / "tests/check_packaged_cli.py"
         for python in (sys.executable, *test_pythons):
             subprocess.run([python, "--version"], cwd=root, env=env, check=True)
             subprocess.run([python, "-B", checker, wheel, sdist], cwd=root, env=env, check=True)
