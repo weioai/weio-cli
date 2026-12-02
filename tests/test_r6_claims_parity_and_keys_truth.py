@@ -157,7 +157,7 @@ def test_readme_describes_current_release_and_doctor_limitations():
     readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
     text = " ".join(readme.split())
     assert "Requests in / Results out" in readme
-    assert "## Release 1.0.7" in readme and "## Release 1.0.6" in readme
+    assert all(f"## Release {version}" in readme for version in ("1.0.8", "1.0.7", "1.0.6"))
     assert "unauthenticated `GET`" in text
     assert "Run `weio ping` to verify your key and the gateway response." in text
     assert "waits up to 10 minutes" in text

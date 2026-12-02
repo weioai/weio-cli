@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "weio-ai"
-version = "1.0.7"
+version = "1.0.8"
 description = "Weio Coder — Requests in / Results out. A terminal coding assistant that routes inference through your Weio account."
 readme = "README.md"
 requires-python = ">=3.9"

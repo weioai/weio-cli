@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.8
+
+- Report empty completion replies as errors in Ask and Coder. Coder stops on the
+  first empty reply and continues to accept valid tool-only replies.
+
 ## 1.0.7
 
 - Add `weio doctor` for read-only CLI diagnostics and gateway reachability.

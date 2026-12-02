@@ -178,6 +178,11 @@ Using a different OpenAI-compatible endpoint (e.g. a gateway on your LAN)? Point
 Requests count against your Weio account's monthly compute allowance.
 
 
+## Release 1.0.8
+
+Ask and Coder now report an error when the gateway returns an empty
+completion. Coder stops after that reply. Tool-only replies stay supported.
+
 ## Release 1.0.7
 
 Added `weio doctor` for read-only CLI diagnostics and gateway reachability.

@@ -20,7 +20,7 @@ CONTRACT_TESTS = (
     "test_platform_cli.py", "test_v1_contract.py", "test_v1_http_transport.py",
 )
 FIXTURES = ("cli_help.json", "conftest.py", "check_v1_readonly.py", "v1_contract_fixture.py", *CONTRACT_TESTS)
-RELEASE_VERSION = "1.0.7"
+RELEASE_VERSION = "1.0.8"
 _WORD_SEPARATOR = r"[\s\u2010-\u2015-]+"
 RETIRED_WORDING = re.compile(
     rf"\b(?:closed{_WORD_SEPARATOR}beta|purchases?{_WORD_SEPARATOR}(?:are{_WORD_SEPARATOR})?paused)\b",
