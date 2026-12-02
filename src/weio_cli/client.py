@@ -286,13 +286,25 @@ class WeioClient:
             raise WeioError(f"Gateway error {r.status_code}.")
         try:
             doc = r.json()
-            if not isinstance(doc, dict) or "error" in doc or doc.get("object") != "list" or not isinstance(doc.get("data"), list):
+            if not isinstance(doc, dict) or "error" in doc or doc.get("object") != "list":
                 raise ValueError("invalid registry")
-            return [{"id": item["id"], "description": item.get("description", ""),
-                     "availability": item.get("availability", "")}
-                    for item in doc["data"] if isinstance(item, dict) and isinstance(item.get("id"), str)
-                    and isinstance(item.get("description", ""), str) and isinstance(item.get("availability", ""), str)]
-        except (ValueError, TypeError, KeyError, json.JSONDecodeError) as e:
+            entries = doc.get("data")
+            if not isinstance(entries, list):
+                raise ValueError("invalid registry")
+            models = []
+            for item in entries:
+                if not isinstance(item, dict):
+                    continue
+                model_id = item.get("id")
+                description = item.get("description", "")
+                availability = item.get("availability", "")
+                if (isinstance(model_id, str) and model_id.strip()
+                        and isinstance(description, str) and isinstance(availability, str)):
+                    models.append({"id": model_id, "description": description, "availability": availability})
+            if entries and not models:
+                raise ValueError("registry has no usable entries")
+            return models
+        except (ValueError, TypeError) as e:
             raise WeioError("Unexpected model registry response.") from e
 
     def usage(self) -> dict:

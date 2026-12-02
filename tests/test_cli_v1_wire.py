@@ -89,6 +89,29 @@ def test_ping_requires_the_model_registry_response(mock_gateway, capsys, reply, 
     assert "ping-key-fixture" not in output.out + output.err
 
 
+@pytest.mark.parametrize("command", ["models", "ping"])
+@pytest.mark.parametrize("entries,expected", [
+    ([], 0),
+    ([{"id": "route-fixture"}, {"id": None}], 0),
+    ([{"id": ""}, {"id": " \t"}], 1),
+    ([{"description": "private invalid model detail"}, None], 1),
+])
+def test_model_registry_distinguishes_empty_from_unusable(mock_gateway, capsys, command, entries, expected):
+    requests = mock_gateway(lambda _: httpx.Response(200, json={"object": "list", "data": entries}))
+    base = "https://qa.example.test/v1"
+    assert cli.main([command, "--base", base, "--key", "registry-key-fixture"]) == expected
+    request, = requests
+    assert (request.method, str(request.url)) == ("GET", base + "/models")
+    output = capsys.readouterr()
+    if command == "models":
+        assert output.out == ("route-fixture\n" if entries and expected == 0 else "")
+        assert ("Unexpected model registry response." in output.err) is (expected == 1)
+    else:
+        assert ("reachable, key valid" in output.out) is (expected == 0)
+    assert "private invalid model detail" not in output.out + output.err
+    assert "registry-key-fixture" not in output.out + output.err
+
+
 @pytest.mark.parametrize("streamed", [False, True])
 @pytest.mark.parametrize("model", ["auto", "low", "mid", "pro"])
 def test_chat_sends_model_selection_and_scoped_bearer(mock_gateway, monkeypatch, capsys, model, streamed):
