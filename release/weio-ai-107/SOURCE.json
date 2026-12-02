@@ -1,0 +1,21 @@
+{
+  "version": "1.0.7",
+  "commit": "993bd71ba42527714fb1ae9344c9d2380665a80f",
+  "previous_candidate_commit": "335d04550f02edfe8fa3456d34bd9ec74b745b75",
+  "published_base_commit": "ad1b2d73e978cd1747bbe820a2c90e8abe07ac75",
+  "original_reviewed_candidate_commit": "1366fed73396089019633532a35d1106a15e382e",
+  "review_sha256": {
+    "cli-1.0.7-review-1202.md": "0b5b88a40e44a29d2d526a792dd66cb5bcf7192ea159c88ddf07264b3982f251",
+    "CLI-107-CLAIMS-1202.md": "4df59b7eb2316d52ef96aedae7e81a2f78e4a5b65f3d3a10f31c4e607b01db47"
+  },
+  "source_date_epoch": 1796214713,
+  "readme_sha256": "f13f1aae9ece095db8f12b23e31627ba89202201edaf5820a28015579ed494c7",
+  "artifacts": {
+    "weio_ai-1.0.7-py3-none-any.whl": "128f3a29f542e9b86dee7bf0430c09848f4d54c3fcedde9e877d2f0bf9c45238",
+    "weio_ai-1.0.7.tar.gz": "a2057f6977d0e05e1ac7e282248206460b52ddddff68f076a46504efd279856d"
+  },
+  "twine_check": "strict pass",
+  "release_owner_decision": "c02-cli107-revise-0428",
+  "release_owner_decision_sha256": "6a8431e962f8a4e6381d7ada83245995ce7441ee28c21659870d3fae2a8aef23",
+  "supersedes_publishing_commit": "5c96346707f5007dd44a2621edc10439158eec60"
+}
