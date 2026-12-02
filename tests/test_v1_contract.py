@@ -176,6 +176,46 @@ def test_coder_rejects_incomplete_native_tool_turn(
     ))
 
 
+@pytest.mark.parametrize("status,size,reads,guidance", [
+    (401, "40", 0, "Check your API key."),
+    (429, None, 0, "rate limit or usage quota"),
+    (429, "40", 1, "rate limit or usage quota"),
+], ids=["unauthorized", "unframed-throttle", "truncated-throttle"])
+def test_coder_stops_on_discovery_refusal_with_unreadable_body(
+    mock_gateway, tmp_path, capsys, status, size, reads, guidance,
+):
+    attempts = []
+
+    class RefusalBody(httpx.SyncByteStream):
+        def __iter__(self):
+            attempts.append(True)
+            raise httpx.ReadError("private fixture response")
+
+    def respond(request):
+        if request.method == "GET":
+            headers = {"Content-Type": "application/json", "Retry-After": "17"}
+            if size is not None:
+                headers["Content-Length"] = size
+            return httpx.Response(status, headers=headers, stream=RefusalBody())
+        return httpx.Response(200, json={"choices": []})
+
+    requests = mock_gateway(respond)
+    command = ["code", "Inspect the fixture", "--dir", str(tmp_path), "--base", DEFAULT_BASE,
+               "--key", "fixture-key"]
+
+    assert cli.main(command) == 1
+    assert [(request.method, request.url.path) for request in requests] == [("GET", "/v1")]
+    assert requests[0].headers["authorization"] == "Bearer fixture-key"
+    assert len(attempts) == reads
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert f"({status})" in output and guidance in output
+    if status == 429:
+        assert "Gateway Retry-After: 17 seconds." in output
+    assert all(value not in output for value in ("Traceback", "fixture-key", "private fixture response"))
+    assert not any(tmp_path.iterdir())
+
+
 def test_invalid_capability_encoding_caches_fence_fallback(mock_gateway):
     requests = mock_gateway(lambda _: httpx.Response(
         200, headers={"Content-Type": "application/json"},

@@ -281,12 +281,12 @@ class WeioClient:
         if self._tool_calling_supported is not None:
             return self._tool_calling_supported
         try:
-            r = httpx.get(self.base, headers=self._headers(), timeout=10.0)
-            check_request_refusal(r)
-            doc = r.json()
-            self._tool_calling_supported = r.status_code == 200 and isinstance(doc, dict) and doc.get("tool_calling") is True
+            with httpx.stream("GET", self.base, headers=self._headers(), timeout=10.0) as response:
+                check_request_refusal(response, read_stream=True)
+                doc = json.loads(response.read()) if response.status_code == 200 else None
         except (httpx.HTTPError, ValueError, TypeError, AttributeError):
-            self._tool_calling_supported = False
+            doc = None
+        self._tool_calling_supported = isinstance(doc, dict) and doc.get("tool_calling") is True
         return self._tool_calling_supported
 
     def chat_with_tools(self, messages: list[dict], *, tools: Optional[list] = None,

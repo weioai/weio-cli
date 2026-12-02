@@ -9,6 +9,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -32,47 +33,36 @@ def _client() -> WeioClient:
 
 # ---- probe_tool_calling ----
 
-def test_probe_true_when_gateway_advertises_it(monkeypatch):
-    monkeypatch.setattr("httpx.get", lambda url, headers=None, timeout=None: FakeResponse({"tool_calling": True}))
-    c = _client()
-    assert c.probe_tool_calling() is True
+def test_probe_true_when_gateway_advertises_it(mock_gateway):
+    mock_gateway(lambda _: httpx.Response(200, json={"tool_calling": True}))
+    assert _client().probe_tool_calling() is True
 
 
-def test_probe_false_on_older_gateway_without_the_field(monkeypatch):
-    monkeypatch.setattr("httpx.get", lambda url, headers=None, timeout=None: FakeResponse({"service": "old gateway"}))
-    c = _client()
-    assert c.probe_tool_calling() is False
+def test_probe_false_on_older_gateway_without_the_field(mock_gateway):
+    mock_gateway(lambda _: httpx.Response(200, json={"service": "old gateway"}))
+    assert _client().probe_tool_calling() is False
 
 
-def test_probe_false_on_network_error(monkeypatch):
-    import httpx as real_httpx
+def test_probe_false_on_network_error(mock_gateway):
+    def boom(_):
+        raise httpx.ConnectError("down")
 
-    def boom(url, headers=None, timeout=None):
-        raise real_httpx.ConnectError("down")
-
-    monkeypatch.setattr("httpx.get", boom)
-    c = _client()
-    assert c.probe_tool_calling() is False
+    mock_gateway(boom)
+    assert _client().probe_tool_calling() is False
 
 
-def test_probe_false_on_non_200(monkeypatch):
-    monkeypatch.setattr("httpx.get", lambda url, headers=None, timeout=None: FakeResponse({}, status_code=500))
-    c = _client()
-    assert c.probe_tool_calling() is False
+def test_probe_false_on_non_200(mock_gateway):
+    mock_gateway(lambda _: httpx.Response(500, json={"tool_calling": True}))
+    assert _client().probe_tool_calling() is False
 
 
-def test_probe_result_is_cached_after_first_call(monkeypatch):
-    calls = {"n": 0}
-
-    def fake_get(url, headers=None, timeout=None):
-        calls["n"] += 1
-        return FakeResponse({"tool_calling": True})
-
-    monkeypatch.setattr("httpx.get", fake_get)
+def test_probe_result_is_cached_after_first_call(mock_gateway):
+    requests = mock_gateway(lambda _: httpx.Response(200, json={"tool_calling": True}))
     c = _client()
     assert c.probe_tool_calling() is True
     assert c.probe_tool_calling() is True
-    assert calls["n"] == 1
+    request, = requests
+    assert (request.method, str(request.url)) == ("GET", "https://example.test/v1")
 
 
 # ---- chat_with_tools ----
