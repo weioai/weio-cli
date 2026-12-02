@@ -36,6 +36,14 @@ def _check_chat_status(status: int) -> None:
         raise WeioError(_CHAT_HTTP_ERRORS.get(status, f"Gateway error {status}."))
 
 
+def _chat_transport_error(cause: httpx.HTTPError) -> WeioError:
+    message = "Network error talking to the gateway."
+    if not isinstance(cause, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)):
+        # Once transmission may have started, the gateway may already be processing it.
+        message += " Check the request outcome before retrying."
+    return WeioError(message)
+
+
 class WeioClient:
     def __init__(self, api_key: str, base: str, *, model: str = "auto", timeout: float = 180.0):
         if not api_key:
@@ -101,7 +109,7 @@ class WeioClient:
             r = httpx.post(f"{self.base}/chat/completions", headers=self._headers(),
                            json=payload, timeout=self.timeout)
         except httpx.HTTPError as e:
-            raise WeioError("Network error talking to the gateway.") from e
+            raise _chat_transport_error(e) from e
         _check_chat_status(r.status_code)
         try:
             data = r.json()
@@ -154,7 +162,7 @@ class WeioClient:
             r = httpx.post(f"{self.base}/chat/completions", headers=self._headers(),
                            json=payload, timeout=self.timeout)
         except httpx.HTTPError as e:
-            raise WeioError("Network error talking to the gateway.") from e
+            raise _chat_transport_error(e) from e
         _check_chat_status(r.status_code)
         try:
             data = r.json()
@@ -267,7 +275,7 @@ class WeioClient:
                 if not saw_delta:
                     raise WeioError("Gateway stream returned no assistant text.")
         except httpx.HTTPError as e:
-            raise WeioError("Network error talking to the gateway.") from e
+            raise _chat_transport_error(e) from e
 
     def models(self) -> list[dict]:
         """Fetch public model descriptions from the server-owned registry."""

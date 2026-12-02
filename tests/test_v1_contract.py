@@ -229,3 +229,54 @@ def test_stream_http_failure_is_reported_without_consuming_error_body(mock_gatew
     with pytest.raises(WeioError, match="Check the request outcome before retrying"):
         list(client.chat_stream([{"role": "user", "content": "gateway error fixture"}]))
     assert len(requests) == 1
+
+
+@pytest.mark.parametrize("mode", ["chat", "chat_with_tools", "chat_stream"])
+@pytest.mark.parametrize(
+    "failure_type,unknown_outcome",
+    [
+        (httpx.ConnectError, False),
+        (httpx.ConnectTimeout, False),
+        (httpx.PoolTimeout, False),
+        (httpx.WriteTimeout, True),
+        (httpx.ReadTimeout, True),
+        (httpx.RemoteProtocolError, True),
+    ],
+)
+def test_completion_transport_failure_reports_unknown_outcome(
+    mock_gateway, mode, failure_type, unknown_outcome
+):
+    def respond(request):
+        raise failure_type("private transport detail", request=request)
+
+    requests = mock_gateway(respond)
+    client = WeioClient("qa-scoped-fixture", DEFAULT_BASE)
+    with pytest.raises(WeioError) as failure:
+        result = getattr(client, mode)([{"role": "user", "content": "transport failure fixture"}])
+        if mode == "chat_stream":
+            list(result)
+    message = str(failure.value)
+    assert "Network error talking to the gateway." in message
+    assert ("Check the request outcome before retrying." in message) is unknown_outcome
+    assert "private transport detail" not in message
+    request, = requests
+    assert (request.method, request.url.path) == ("POST", "/v1/chat/completions")
+
+
+def test_cli_reports_interrupted_stream_after_partial_output(mock_gateway, capsys):
+    class InterruptedStream(httpx.SyncByteStream):
+        def __iter__(self):
+            yield b'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n'
+            raise httpx.ReadError("private transport detail")
+
+    requests = mock_gateway(lambda _: httpx.Response(
+        200, headers={"Content-Type": "text/event-stream"}, stream=InterruptedStream(),
+    ))
+    assert cli.main(["ask", "stream fixture", "--base", DEFAULT_BASE, "--key", "qa-scoped-fixture"]) == 1
+    output = capsys.readouterr()
+    assert output.out == "partial"
+    assert "Check the request outcome before retrying." in output.err
+    assert "private transport detail" not in output.err
+    assert "qa-scoped-fixture" not in output.err
+    request, = requests
+    assert (request.method, request.url.path) == ("POST", "/v1/chat/completions")
