@@ -3,3 +3,4 @@ include README.md
 include CHANGELOG.md
 include pyproject.toml
 recursive-include tests *.py cli_help.json
+exclude tests/check_published_release.py tests/test_published_release.py

@@ -295,7 +295,7 @@ def test_reauth_same_identity_has_no_diff_message(monkeypatch, tmp_path, capsys)
     assert "Was signed in as" not in out
 
 
-def test_login_team_tier_via_browser_notes_dashboard_key(monkeypatch, tmp_path, capsys):
+def test_login_team_tier_via_browser_points_to_workspace_keys(monkeypatch, tmp_path, capsys):
     _common_env(monkeypatch, tmp_path)
     _mock_http(monkeypatch, {"email": "lead@acme.test", "tier": "team", "org_name": "Acme Inc"})
     monkeypatch.setattr("weio_cli.browser_login.browser_login", lambda base, timeout=180.0: "weio_sk_browser_minted")
@@ -304,8 +304,9 @@ def test_login_team_tier_via_browser_notes_dashboard_key(monkeypatch, tmp_path, 
     out = capsys.readouterr().out
 
     assert rc == 0
-    assert "dashboard API key" in out
-    assert "recommended" in out.lower()
+    assert "For CI, headless use" in out
+    assert "Workspace Keys (https://app.weio.ai/workspace/keys)" in out
+    assert "on the Teams plan" not in out
 
 
 def test_login_pro_tier_via_browser_has_no_extra_note(monkeypatch, tmp_path, capsys):
@@ -317,7 +318,7 @@ def test_login_pro_tier_via_browser_has_no_extra_note(monkeypatch, tmp_path, cap
     out = capsys.readouterr().out
 
     assert rc == 0
-    assert "recommended" not in out.lower()
+    assert "For CI, headless use" not in out
 
 
 def test_login_via_api_key_flag_skips_teams_note_even_on_team_tier(monkeypatch, tmp_path, capsys):
@@ -329,7 +330,7 @@ def test_login_via_api_key_flag_skips_teams_note_even_on_team_tier(monkeypatch, 
     out = capsys.readouterr().out
 
     assert rc == 0
-    assert "recommended" not in out.lower()
+    assert "For CI, headless use" not in out
 
 
 def test_login_device_flow_tags_source_device_and_whoami_reports_cli_agent_key(monkeypatch, tmp_path, capsys):
