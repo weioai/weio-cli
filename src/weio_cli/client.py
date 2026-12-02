@@ -283,7 +283,7 @@ class WeioClient:
             r = httpx.get(f"{self.base}/models", headers=self._headers(), timeout=15.0)
         except httpx.HTTPError as e:
             raise WeioError("Network error talking to the gateway.") from e
-        if r.status_code >= 400:
+        if r.status_code != 200:
             raise WeioError(f"Gateway error {r.status_code}.")
         try:
             doc = r.json()
@@ -304,7 +304,7 @@ class WeioClient:
             raise WeioError("Network error talking to the gateway.") from e
         if r.status_code in (401, 403):
             raise WeioAuthError(f"Authentication refused ({r.status_code}). Check your API key.")
-        if r.status_code >= 400:
+        if r.status_code != 200:
             raise WeioError(f"Gateway error {r.status_code}.")
         try:
             payload = r.json()
@@ -315,13 +315,15 @@ class WeioClient:
             raise WeioError("Unexpected response shape.") from e
 
     def whoami(self) -> dict:
-        """Cheap authenticated identity ping for `weio whoami` / re-auth diffing.
-
-        Reuses GET /usage (same account/tier payload `weio usage` already relies
-        on, plus `org_name` when the account belongs to an org) rather than
-        standing up a separate endpoint for the same data.
-        """
-        return self.usage()
+        """Read verified account identity from the authenticated usage endpoint."""
+        identity = self.usage()
+        email, tier = identity.get("email"), identity.get("tier")
+        org_name = identity.get("org_name")
+        if (not isinstance(email, str) or not email.strip()
+                or not isinstance(tier, str) or not tier.strip()
+                or (org_name is not None and not isinstance(org_name, str))):
+            raise WeioError("Unexpected account identity response.")
+        return identity
 
     def ledger_entries(self, *, state: str | None = None, kind: str | None = None,
                        person: str | None = None, department: str | None = None,
@@ -370,12 +372,12 @@ class WeioClient:
         return payload.get("data") or {}
 
     def ping(self) -> bool:
-        """Check the gateway is reachable and the key is valid (GET /models)."""
+        """Check that the gateway returns a model registry for the key."""
         try:
-            r = httpx.get(f"{self.base}/models", headers=self._headers(), timeout=15.0)
-            return r.status_code == 200
-        except httpx.HTTPError:
+            self.models()
+        except WeioError:
             return False
+        return True
 
     def list_agents(self) -> list[dict]:
         """List the account's saved/deployed agents."""

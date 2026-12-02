@@ -33,7 +33,7 @@ class FakeResponse:
 def _mock_http(monkeypatch, usage_payload=None, usage_status=200, models_status=200):
     def fake_get(url, headers=None, timeout=None):
         if url.endswith("/models"):
-            return FakeResponse({"data": []}, status_code=models_status)
+            return FakeResponse({"object": "list", "data": []}, status_code=models_status)
         if url.endswith("/usage"):
             return FakeResponse(usage_payload or {}, status_code=usage_status)
         raise AssertionError(f"unexpected GET {url}")

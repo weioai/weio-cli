@@ -63,7 +63,7 @@ def test_models_success_does_not_override_failed_identity(monkeypatch, capsys, u
 
     def get(url, **kwargs):
         if url.endswith('/models'):
-            return VariedResponse(200, {'data': []})
+            return VariedResponse(200, {'object': 'list', 'data': []})
         if url.endswith('/usage'):
             return VariedResponse(usage_status, payload)
         raise AssertionError('unexpected URL')

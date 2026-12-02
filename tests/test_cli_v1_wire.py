@@ -66,6 +66,29 @@ def test_missing_credential_makes_no_request(mock_gateway, capsys):
     assert requests == []
 
 
+@pytest.mark.parametrize(
+    "reply,expected",
+    [
+        (httpx.Response(200, json={"object": "list", "data": []}), 0),
+        (httpx.Response(200, text="<html>Gateway unavailable</html>"), 1),
+        (httpx.Response(200, json={"success": True}), 1),
+        (httpx.Response(200, json={"object": "list", "data": [], "error": {}}), 1),
+        (httpx.Response(302, json={"object": "list", "data": []}), 1),
+        (httpx.Response(401, json={"error": {}}), 1),
+    ],
+)
+def test_ping_requires_the_model_registry_response(mock_gateway, capsys, reply, expected):
+    requests = mock_gateway(lambda _: reply)
+    base = "https://qa.example.test/v1"
+    assert cli.main(["ping", "--base", base, "--key", "ping-key-fixture"]) == expected
+    request, = requests
+    assert (request.method, str(request.url)) == ("GET", base + "/models")
+    assert request.headers["authorization"] == "Bearer ping-key-fixture"
+    output = capsys.readouterr()
+    assert ("reachable, key valid" in output.out.splitlines()[-1]) is (expected == 0)
+    assert "ping-key-fixture" not in output.out + output.err
+
+
 @pytest.mark.parametrize("streamed", [False, True])
 @pytest.mark.parametrize("model", ["auto", "low", "mid", "pro"])
 def test_chat_sends_model_selection_and_scoped_bearer(mock_gateway, monkeypatch, capsys, model, streamed):
@@ -201,3 +224,40 @@ def test_login_usage_failure_preserves_the_previous_saved_identity(
     assert "Existing saved credentials were not changed." in output.err
     assert "new-candidate-fixture" not in output.out + output.err
     assert "private identity fixture detail" not in output.err
+
+
+@pytest.mark.parametrize("command", ["login", "whoami"])
+@pytest.mark.parametrize("status,identity", [
+    (200, {}),
+    (200, {"tier": "solo"}),
+    (200, {"email": " \t", "tier": "solo"}),
+    (200, {"email": "new@example.test", "tier": False}),
+    (200, {"email": "new@example.test", "tier": "solo", "org_name": []}),
+    (302, {"email": "new@example.test", "tier": "solo"}),
+])
+def test_identity_check_rejects_invalid_account_response(mock_gateway, capsys, command, status, identity):
+    base = "https://qa.example.test/v1"
+    path = config.save(key="previous-fixture", base=base, source="api_key",
+                       account_email="previous@example.test", account_tier="solo")
+    before = path.read_bytes()
+
+    def respond(request):
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"object": "list", "data": []})
+        assert request.url.path == "/v1/usage"
+        return httpx.Response(status, json=identity)
+
+    requests = mock_gateway(respond)
+    args = [command, "--base", base]
+    if command == "login":
+        args.extend(["--api-key", "candidate-fixture"])
+    assert cli.main(args) == 1
+    expected_routes = ["/v1/models", "/v1/usage"] if command == "login" else ["/v1/usage"]
+    assert [(request.method, request.url.path) for request in requests] == [
+        ("GET", route) for route in expected_routes
+    ]
+    assert path.read_bytes() == before
+    output = capsys.readouterr()
+    assert output.err
+    assert "Saved credentials" not in output.out
+    assert "status" not in output.out

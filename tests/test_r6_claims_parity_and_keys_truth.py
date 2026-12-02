@@ -76,7 +76,7 @@ def test_r6_login_no_browser_prompt_displays_workspace_keys(monkeypatch, tmp_pat
 
     def fake_get(url, headers=None, timeout=None):
         if url.endswith("/models"):
-            return FakeResp({"data": []}, 200)
+            return FakeResp({"object": "list", "data": []}, 200)
         if url.endswith("/usage"):
             return FakeResp({"email": "beta" + chr(64) + "example.test", "tier": "lite", "org_name": None}, 200)
         raise AssertionError(f"unexpected URL {url}")
