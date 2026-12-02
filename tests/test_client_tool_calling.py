@@ -9,6 +9,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from weio_cli.client import WeioClient, WeioError  # noqa: E402
@@ -95,11 +97,12 @@ def test_chat_with_tools_sends_tools_and_tool_choice(monkeypatch):
     assert c.session_tokens == 12
 
 
-def test_chat_with_tools_parses_tool_calls_and_null_content(monkeypatch):
+@pytest.mark.parametrize("content", [None, ""])
+def test_chat_with_tools_accepts_tool_only_reply(monkeypatch, content):
     def fake_post(url, headers=None, json=None, timeout=None):
         return FakeResponse({
             "choices": [{
-                "message": {"role": "assistant", "content": None, "tool_calls": [
+                "message": {"role": "assistant", "content": content, "tool_calls": [
                     {"id": "call_1", "type": "function", "function": {"name": "read_file", "arguments": '{"path":"a.py"}'}},
                 ]},
                 "finish_reason": "tool_calls",
@@ -110,7 +113,7 @@ def test_chat_with_tools_parses_tool_calls_and_null_content(monkeypatch):
     monkeypatch.setattr("httpx.post", fake_post)
     c = _client()
     result = c.chat_with_tools([{"role": "user", "content": "read a.py"}])
-    assert result["content"] is None
+    assert result["content"] == content
     assert result["finish_reason"] == "tool_calls"
     assert result["tool_calls"][0]["function"]["name"] == "read_file"
 

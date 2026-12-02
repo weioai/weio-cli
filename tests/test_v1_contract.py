@@ -76,6 +76,54 @@ def test_malformed_contract_reply_fails_without_replay(mock_gateway, method, rep
     assert len(requests) == 1
 
 
+@pytest.mark.parametrize("stream", [False, True], ids=["buffered", "buffered-fallback"])
+def test_ask_rejects_empty_buffered_completion(mock_gateway, capsys, stream):
+    requests = mock_gateway(lambda _: httpx.Response(200, json={
+        "choices": [{"message": {"content": ""}, "finish_reason": "stop"}],
+    }))
+    command = ["ask", "Inspect the fixture", "--base", DEFAULT_BASE, "--key", "fixture-key", "--model", "mid"]
+    if not stream:
+        command.append("--no-stream")
+
+    assert cli.main(command) == 1
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert "Gateway returned no assistant text." in err
+    request, = requests
+    assert (request.method, request.url.path) == ("POST", "/v1/chat/completions")
+    assert request.headers["authorization"] == "Bearer fixture-key"
+    body = json.loads(request.content)
+    assert body["model"] == "mid"
+    assert body.get("stream", False) is stream
+
+
+@pytest.mark.parametrize("native", [False, True], ids=["fence", "native"])
+def test_coder_rejects_empty_completion_without_another_request(mock_gateway, tmp_path, capsys, native):
+    def respond(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"tool_calling": native})
+        return httpx.Response(200, json={
+            "choices": [{"message": {"role": "assistant", "content": ""}, "finish_reason": "stop"}],
+        })
+
+    requests = mock_gateway(respond)
+    project = tmp_path / "project"
+    project.mkdir()
+    command = ["code", "Inspect the fixture", "--dir", str(project), "--base", DEFAULT_BASE,
+               "--key", "fixture-key", "--model", "mid"]
+
+    result = cli.main(command)
+    paths = [(request.method, request.url.path) for request in requests]
+    assert (result, paths) == (1, [("GET", "/v1"), ("POST", "/v1/chat/completions")])
+    out, err = capsys.readouterr()
+    expected = ("Gateway returned an empty assistant response." if native
+                else "Gateway returned no assistant text.")
+    assert expected in out
+    assert "fixture-key" not in out + err
+    assert json.loads(requests[1].content)["model"] == "mid"
+    assert not any(project.iterdir())
+
+
 @pytest.mark.parametrize("native", [False, True])
 def test_coder_rejects_invalid_json_encoding_without_a_traceback(mock_gateway, tmp_path, capsys, native):
     def respond(request):

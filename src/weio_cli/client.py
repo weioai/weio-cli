@@ -165,7 +165,7 @@ class WeioClient:
             message = choice["message"]
             _reject_tool_call_in_text_completion(choice.get("finish_reason"), message)
             content = message["content"]
-            if not isinstance(content, str):
+            if not isinstance(content, str) or not content:
                 raise WeioError("Gateway returned no assistant text.")
             return content
         except (AttributeError, KeyError, IndexError, TypeError, ValueError) as e:
@@ -254,7 +254,7 @@ class WeioClient:
                     if not isinstance(ident, str) or not ident or ident in seen or not isinstance(fn, dict) or not isinstance(fn.get("name"), str) or not fn["name"] or not isinstance(fn.get("arguments"), str):
                         raise WeioError("Unexpected tool-call shape.")
                     seen.add(ident)
-            if content is None and not calls:
+            if not content and not calls:
                 raise WeioError("Gateway returned an empty assistant response.")
         except (KeyError, IndexError, TypeError, AttributeError, ValueError) as e:
             raise WeioError("Unexpected response shape.") from e
@@ -298,10 +298,7 @@ class WeioClient:
                 # Some gateways return a buffered completion for stream=true.
                 if "text/event-stream" not in ctype:
                     r.read()
-                    content = self._parse_buffered_chat_text(r)
-                    if not content:
-                        raise WeioError("Gateway returned no assistant text.")
-                    yield content
+                    yield self._parse_buffered_chat_text(r)
                     return
 
                 saw_delta = False
