@@ -128,10 +128,47 @@ def test_stream_error_after_terminal_choice_is_not_accepted(mock_gateway):
 
 def test_stream_preserves_buffered_json_gateway_fallback(mock_gateway):
     requests = mock_gateway(lambda _: httpx.Response(
-        200, json={"choices": [{"message": {"content": "buffered"}}]},
+        200, json={"choices": [{"message": {"content": "buffered"}}],
+                   "usage": {"total_tokens": 7}},
     ))
     client = WeioClient("qa-scoped-fixture", DEFAULT_BASE)
     assert list(client.chat_stream([{"role": "user", "content": "stream fixture"}])) == ["buffered"]
+    assert client.last_usage == {"total_tokens": 7}
+    assert client.session_tokens == 7
+    request, = requests
+    assert request.method == "POST" and request.url.path == "/v1/chat/completions"
+    assert json.loads(request.content)["stream"] is True
+
+
+def test_buffered_stream_fallback_rejects_native_tool_calls(mock_gateway, capsys):
+    requests = mock_gateway(lambda _: httpx.Response(200, json={"choices": [{"message": {
+        "content": "incomplete assistant narration",
+        "tool_calls": [{"type": "function", "id": "fixture", "function": {
+            "name": "fixture_tool", "arguments": "{}",
+        }}],
+    }}]}))
+    command = ["ask", "stream fixture", "--base", DEFAULT_BASE, "--key", "qa-scoped-fixture"]
+    assert cli.main(command) == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "Native tool calls cannot be run in fence mode" in output.err
+    request, = requests
+    assert request.method == "POST" and request.url.path == "/v1/chat/completions"
+
+
+@pytest.mark.parametrize("usage", [{"total_tokens": True}, {"total_tokens": -1}, "invalid usage"])
+def test_buffered_stream_fallback_keeps_usage_state_on_invalid_counters(mock_gateway, usage):
+    requests = mock_gateway(lambda _: httpx.Response(200, json={
+        "choices": [{"message": {"content": "buffered"}}], "usage": usage,
+    }))
+    client = WeioClient("qa-scoped-fixture", DEFAULT_BASE)
+    client.last_usage = {"total_tokens": 3}
+    client.session_tokens = 3
+    stream = client.chat_stream([{"role": "user", "content": "stream fixture"}])
+    with pytest.raises(WeioError, match=r"^Unexpected usage shape\.$"):
+        next(stream)
+    assert client.last_usage == {"total_tokens": 3}
+    assert client.session_tokens == 3
     assert len(requests) == 1
 
 

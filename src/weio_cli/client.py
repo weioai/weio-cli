@@ -96,6 +96,22 @@ class WeioClient:
             base = "https://app.weio.ai"
         return f"{base}/api/public/{path.lstrip('/')}"
 
+    def _parse_buffered_chat_text(self, response: httpx.Response) -> str:
+        try:
+            data = response.json()
+            if not isinstance(data, dict) or "error" in data:
+                raise WeioError("Gateway returned an error response.")
+            self._record_usage(data)
+            message = data["choices"][0]["message"]
+            content = message["content"]
+            if message.get("tool_calls"):
+                raise WeioError("Native tool calls cannot be run in fence mode.")
+            if not isinstance(content, str):
+                raise WeioError("Gateway returned no assistant text.")
+            return content
+        except (KeyError, IndexError, TypeError, ValueError) as e:
+            raise WeioError("Unexpected response shape.") from e
+
     def chat(self, messages: list[dict], *, max_tokens: int = 2048,
              temperature: float = 0.7, model: Optional[str] = None) -> str:
         """Non-streaming completion. Returns the assistant text."""
@@ -111,20 +127,7 @@ class WeioClient:
         except httpx.HTTPError as e:
             raise _chat_transport_error(e) from e
         _check_chat_status(r.status_code)
-        try:
-            data = r.json()
-            if not isinstance(data, dict) or "error" in data:
-                raise WeioError("Gateway returned an error response.")
-            self._record_usage(data)
-            message = data["choices"][0]["message"]
-            content = message["content"]
-            if message.get("tool_calls"):
-                raise WeioError("Native tool calls cannot be run in fence mode.")
-            if not isinstance(content, str):
-                raise WeioError("Gateway returned no assistant text.")
-            return content
-        except (KeyError, IndexError, TypeError, json.JSONDecodeError) as e:
-            raise WeioError("Unexpected response shape.") from e
+        return self._parse_buffered_chat_text(r)
 
     def probe_tool_calling(self) -> bool:
         """One-time capability probe of the gateway's discovery endpoint (GET the API
@@ -227,20 +230,13 @@ class WeioClient:
                 _check_chat_status(r.status_code)
 
                 ctype = r.headers.get("content-type", "").lower()
-                # Not all gateways honor stream=true. If the response isn't SSE,
-                # read the whole JSON body and yield its content in one shot.
+                # Some gateways return a buffered completion for stream=true.
                 if "text/event-stream" not in ctype:
-                    body = r.read().decode("utf-8", "replace")
-                    try:
-                        data = json.loads(body)
-                        if not isinstance(data, dict) or "error" in data:
-                            raise WeioError("Gateway returned an error response.")
-                        content = data["choices"][0]["message"]["content"]
-                        if not isinstance(content, str) or not content:
-                            raise WeioError("Gateway returned no assistant text.")
-                        yield content
-                    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as e:
-                        raise WeioError("Unexpected response shape.") from e
+                    r.read()
+                    content = self._parse_buffered_chat_text(r)
+                    if not content:
+                        raise WeioError("Gateway returned no assistant text.")
+                    yield content
                     return
 
                 saw_delta = False
