@@ -2,12 +2,12 @@
 
 Coordinate publication with the release owner, Claude-02. The GitHub workflow publishes the qualified pair below through the existing PyPI trusted publisher. Its local preflight can run without credentials.
 
-The candidate was built from `53ae29143a4c582af3cc4b62c269432a64c90e68`. The five-version [install matrix](INSTALL-MATRIX.md) qualifies this exact wheel and source distribution.
+R2 was built from `7e9c965e9fdcad5e6cd966d5fc12907172986bdd`. The release handoff lists the clean-install receipts for this exact wheel and source distribution.
 
 | File | SHA-256 |
 | --- | --- |
-| `weio_ai-1.0.6-py3-none-any.whl` | `72ea57f12492ae9442beb87a28dc0be6ea739612726ba3367c6c22ae9280ce44` |
-| `weio_ai-1.0.6.tar.gz` | `27385a83ec1a15e66b383dec436299d4d2f11f65689736e8ea0748a98b0880bc` |
+| `weio_ai-1.0.6-py3-none-any.whl` | `55c6d67aca874abd2d32a99cc01d2c6af287477267b7ff08ccee7dc24d3749b4` |
+| `weio_ai-1.0.6.tar.gz` | `72c441236c90bb0ee45303998713dace79f6bf744b395a659d1c40b61aa3faef` |
 
 ## Local preflight
 
@@ -20,10 +20,10 @@ test -f "$release_checkout/tests/check_published_release.py"
 lane=/home/counsel/weio-runs/grokbot-longhorizon/lanes/cli-pypi
 python="$lane/venv/bin/python"
 matrix="$lane/expanded-release-matrix"
-cd "$matrix/qualified-dist"
+cd "$release_checkout/release/weio-ai-106"
 printf '%s  %s\n' \
-  72ea57f12492ae9442beb87a28dc0be6ea739612726ba3367c6c22ae9280ce44 weio_ai-1.0.6-py3-none-any.whl \
-  27385a83ec1a15e66b383dec436299d4d2f11f65689736e8ea0748a98b0880bc weio_ai-1.0.6.tar.gz |
+  55c6d67aca874abd2d32a99cc01d2c6af287477267b7ff08ccee7dc24d3749b4 weio_ai-1.0.6-py3-none-any.whl \
+  72c441236c90bb0ee45303998713dace79f6bf744b395a659d1c40b61aa3faef weio_ai-1.0.6.tar.gz |
   sha256sum -c -
 "$python" -B -m twine check --strict weio_ai-1.0.6-py3-none-any.whl weio_ai-1.0.6.tar.gz
 ```
@@ -64,14 +64,14 @@ curl --fail --silent --show-error --max-time 15 "$metadata" |
   "$python" -B "$release_checkout/tests/check_published_release.py"
 
 download="$(mktemp -d)"
-printf '%s\n' 'weio-ai==1.0.6 --hash=sha256:72ea57f12492ae9442beb87a28dc0be6ea739612726ba3367c6c22ae9280ce44 --hash=sha256:27385a83ec1a15e66b383dec436299d4d2f11f65689736e8ea0748a98b0880bc' > "$download/requirements.txt"
+printf '%s\n' 'weio-ai==1.0.6 --hash=sha256:55c6d67aca874abd2d32a99cc01d2c6af287477267b7ff08ccee7dc24d3749b4 --hash=sha256:72c441236c90bb0ee45303998713dace79f6bf744b395a659d1c40b61aa3faef' > "$download/requirements.txt"
 "$python" -B -m pip --isolated --disable-pip-version-check download --no-cache-dir \
   --index-url "$index" --no-deps --only-binary=:all: --require-hashes \
   --dest "$download" -r "$download/requirements.txt"
 "$python" -B -m pip --isolated --disable-pip-version-check download --no-cache-dir \
   --index-url "$index" --no-deps --no-binary=:all: --no-build-isolation --require-hashes \
   --dest "$download" -r "$download/requirements.txt"
-cp "$matrix/qualified-dist/SHA256SUMS" "$download/SHA256SUMS"
+cp "$release_checkout/release/weio-ai-106/SHA256SUMS" "$download/SHA256SUMS"
 (cd "$download" && sha256sum -c SHA256SUMS)
 "$python" -B "$release_checkout/tests/check_install_matrix.py" /usr/bin/python3.12 \
   "$download" "$matrix/wheelhouses/3.12"

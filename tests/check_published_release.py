@@ -5,8 +5,8 @@ import sys
 
 
 EXPECTED = {
-    "weio_ai-1.0.6-py3-none-any.whl": "72ea57f12492ae9442beb87a28dc0be6ea739612726ba3367c6c22ae9280ce44",
-    "weio_ai-1.0.6.tar.gz": "27385a83ec1a15e66b383dec436299d4d2f11f65689736e8ea0748a98b0880bc",
+    "weio_ai-1.0.6-py3-none-any.whl": "55c6d67aca874abd2d32a99cc01d2c6af287477267b7ff08ccee7dc24d3749b4",
+    "weio_ai-1.0.6.tar.gz": "72c441236c90bb0ee45303998713dace79f6bf744b395a659d1c40b61aa3faef",
 }
 
 

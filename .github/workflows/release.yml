@@ -36,13 +36,13 @@ jobs:
           RELEASE_DIR=release/weio-ai-106
           actual_whl="$(sha256sum "${RELEASE_DIR}/weio_ai-1.0.6-py3-none-any.whl" | awk '{print $1}')"
           actual_tar="$(sha256sum "${RELEASE_DIR}/weio_ai-1.0.6.tar.gz" | awk '{print $1}')"
-          test "${actual_whl}" = "72ea57f12492ae9442beb87a28dc0be6ea739612726ba3367c6c22ae9280ce44"
-          test "${actual_tar}" = "27385a83ec1a15e66b383dec436299d4d2f11f65689736e8ea0748a98b0880bc"
+          test "${actual_whl}" = "55c6d67aca874abd2d32a99cc01d2c6af287477267b7ff08ccee7dc24d3749b4"
+          test "${actual_tar}" = "72c441236c90bb0ee45303998713dace79f6bf744b395a659d1c40b61aa3faef"
 
           tmpdir="$(mktemp -d)"
           trap 'rm -rf "$tmpdir"' EXIT
           tar -xzf "${RELEASE_DIR}/weio_ai-1.0.6.tar.gz" -C "${tmpdir}"
-          python3 -c 'import hashlib, sys, zipfile; from pathlib import Path; wp, sd = Path(sys.argv[1]), Path(sys.argv[2]); exp = "be6f4301518dd590177991736839fdbefa4eb1a4b58575e75e4d8b29ff4cff57"; assert hashlib.sha256((sd / "README.md").read_bytes()).hexdigest() == exp; assert hashlib.sha256((sd / "PKG-INFO").read_text("utf-8").split("\n\n", 1)[1].encode("utf-8")).hexdigest() == exp; zf = zipfile.ZipFile(wp); assert not [n for n in zf.namelist() if n.endswith(".pyc") or "__pycache__" in n]; assert hashlib.sha256(zf.read("weio_ai-1.0.6.dist-info/METADATA").decode("utf-8").split("\n\n", 1)[1].encode("utf-8")).hexdigest() == exp; print("PARITY_OK", exp)' "${RELEASE_DIR}/weio_ai-1.0.6-py3-none-any.whl" "${tmpdir}/weio_ai-1.0.6"
+          python3 -c 'import hashlib, sys, zipfile; from pathlib import Path; wp, sd = Path(sys.argv[1]), Path(sys.argv[2]); exp = "612afc462da46e58d76c2295d3c766b707975de66263701d4dcea04f9f55b3b3"; assert hashlib.sha256((sd / "README.md").read_bytes()).hexdigest() == exp; assert hashlib.sha256((sd / "PKG-INFO").read_text("utf-8").split("\n\n", 1)[1].encode("utf-8")).hexdigest() == exp; zf = zipfile.ZipFile(wp); assert not [n for n in zf.namelist() if n.endswith(".pyc") or "__pycache__" in n]; assert hashlib.sha256(zf.read("weio_ai-1.0.6.dist-info/METADATA").decode("utf-8").split("\n\n", 1)[1].encode("utf-8")).hexdigest() == exp; print("PARITY_OK", exp)' "${RELEASE_DIR}/weio_ai-1.0.6-py3-none-any.whl" "${tmpdir}/weio_ai-1.0.6"
           (cd "${tmpdir}/weio_ai-1.0.6" && PYTHONPATH=src python -B -m pytest -q)
 
           python3 -B -m twine check --strict "$RELEASE_DIR/weio_ai-1.0.6-py3-none-any.whl" "$RELEASE_DIR/weio_ai-1.0.6.tar.gz"
@@ -80,8 +80,8 @@ jobs:
       - name: Final digest check before OIDC upload
         run: |
           set -euo pipefail
-          test "$(sha256sum dist/weio_ai-1.0.6-py3-none-any.whl | awk '{print $1}')" = "72ea57f12492ae9442beb87a28dc0be6ea739612726ba3367c6c22ae9280ce44"
-          test "$(sha256sum dist/weio_ai-1.0.6.tar.gz | awk '{print $1}')" = "27385a83ec1a15e66b383dec436299d4d2f11f65689736e8ea0748a98b0880bc"
+          test "$(sha256sum dist/weio_ai-1.0.6-py3-none-any.whl | awk '{print $1}')" = "55c6d67aca874abd2d32a99cc01d2c6af287477267b7ff08ccee7dc24d3749b4"
+          test "$(sha256sum dist/weio_ai-1.0.6.tar.gz | awk '{print $1}')" = "72c441236c90bb0ee45303998713dace79f6bf744b395a659d1c40b61aa3faef"
 
       - name: Publish package distributions to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
