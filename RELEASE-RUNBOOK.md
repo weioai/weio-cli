@@ -50,6 +50,8 @@ index=https://pypi.org/simple/
 
 After the chosen publication succeeds, verify that its version page lists both files. The download commands require the approved hashes and fetch the wheel and sdist separately. The smoke runner installs both from the download directory in fresh environments using the local wheelhouse for dependencies. Record filenames, digests, Python version, and the smoke results. [pip download](https://pip.pypa.io/en/stable/cli/pip_download/)
 
+A loopback package index verified these download and smoke steps on Python 3.12. Pip rejected an altered wheel against the approved hash before installation. [Local rehearsal receipt](../evidence/m16-release-index-smoke.txt)
+
 ```bash
 download="$(mktemp -d)"
 printf '%s\n' 'weio-ai==1.0.6 --hash=sha256:72ea57f12492ae9442beb87a28dc0be6ea739612726ba3367c6c22ae9280ce44 --hash=sha256:27385a83ec1a15e66b383dec436299d4d2f11f65689736e8ea0748a98b0880bc' > "$download/requirements.txt"

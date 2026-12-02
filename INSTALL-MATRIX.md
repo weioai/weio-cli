@@ -14,7 +14,7 @@ Each row used two fresh virtual environments. The sdist was installed directly t
 
 The build passed strict Twine and checks for wheel and sdist metadata and module parity. A disposable environment with `readme_renderer[md]` rendered the package README. The rendered HTML and both archives passed the retired-wording scan. [Build and Twine receipt](../evidence/expanded-m14-build.txt) · [Renderer receipt](../evidence/expanded-m8-readme-render.txt) · [Interpreter pins](../evidence/expanded-m8-interpreters.txt)
 
-Run a matrix row from the lane checkout by giving the measured interpreter, the qualified distribution directory, and that interpreter's wheelhouse. The runner checks and uses the recorded SHA-256 manifests.
+Run a matrix row from the lane checkout by giving the measured interpreter, the qualified distribution directory, and that interpreter's wheelhouse. The runner checks and uses the recorded SHA-256 manifests and disables pip's persistent cache.
 
 ```bash
 lane=/home/counsel/weio-runs/grokbot-longhorizon/lanes/cli-pypi

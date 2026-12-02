@@ -23,7 +23,7 @@ def check_install(interpreter, artifact, wheelhouse, fixtures, label):
         subprocess.run([interpreter, "-B", "-m", "venv", root / "venv"], cwd=root, env=env, check=True)
         python = root / "venv/bin/python"
         weio = root / "venv/bin/weio"
-        pip = [python, "-B", "-m", "pip", "--isolated", "--disable-pip-version-check"]
+        pip = [python, "-B", "-m", "pip", "--isolated", "--disable-pip-version-check", "--no-cache-dir"]
         install = [*pip, "install", "--no-index", "--no-compile", "--find-links", wheelhouse]
         subprocess.run([python, "--version"], cwd=root, env=env, check=True)
         tools = ["pytest", "setuptools>=77", "wheel"] if label == "sdist" else ["pytest"]
