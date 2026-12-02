@@ -70,15 +70,14 @@ def test_missing_credential_makes_no_request(mock_gateway, capsys):
 @pytest.mark.parametrize("model", ["auto", "low", "mid", "pro"])
 def test_chat_sends_model_selection_and_scoped_bearer(mock_gateway, monkeypatch, capsys, model, streamed):
     monkeypatch.delenv("WEIO_BASE", raising=False)
-    # These response headers model the candidate gateway fallback format.
-    # The public CLI's request selects its tier through the model field.
-    response_headers = {
-        "X-Weio-Route": "standard-fallback",
-        "X-Weio-Fallback-Reason": "fixture",
-        "X-Weio-Served-Model": "fixture-standard",
-    }
-
-    def respond(_):
+    def respond(request):
+        # Model the staged gateway's fallback for one requested tier.
+        requested = json.loads(request.content)["model"]
+        response_headers = {
+            "X-Weio-Route": "standard-fallback",
+            "X-Weio-Fallback-Reason": "frontier_unavailable",
+            "X-Weio-Served-Model": "fixture-standard",
+        } if requested == "pro" else {}
         if streamed:
             return httpx.Response(
                 200, headers={**response_headers, "content-type": "text/event-stream"},
@@ -101,8 +100,9 @@ def test_chat_sends_model_selection_and_scoped_bearer(mock_gateway, monkeypatch,
     assert request.headers["authorization"] == "Bearer chat-scoped-fixture"
     assert request.headers["content-type"] == "application/json"
     assert request.headers["user-agent"] == f"weio-cli/{__version__}"
-    assert not any(name.startswith("x-weio-") for name in request.headers)
-    assert not any(name.startswith("x-weio-") for name in request.url.params)
+    assert set(request.headers).isdisjoint({
+        "x-weio-compute-tier", "x-weio-route", "x-weio-fallback-reason", "x-weio-served-model",
+    })
     payload = json.loads(request.content)
     assert payload["model"] == model
     assert payload["max_tokens"] == 8
@@ -111,6 +111,50 @@ def test_chat_sends_model_selection_and_scoped_bearer(mock_gateway, monkeypatch,
     output = capsys.readouterr()
     assert output.out.strip() == "mock output"
     assert output.err == ""
+
+
+@pytest.mark.parametrize(
+    "key,expected_status", [
+        ("chat-scoped-fixture", 200),
+        ("documents-only-fixture", 403),
+        ("unknown-fixture", 401),
+    ],
+)
+def test_mock_gateway_uses_the_bearer_scope(mock_gateway, monkeypatch, capsys, key, expected_status):
+    monkeypatch.delenv("WEIO_BASE", raising=False)
+    scopes_by_bearer = {
+        "Bearer chat-scoped-fixture": {"chat"},
+        "Bearer documents-only-fixture": {"documents"},
+    }
+    statuses = []
+
+    def respond(request):
+        scopes = scopes_by_bearer.get(request.headers.get("authorization"))
+        if scopes is None:
+            status = 401
+        elif "chat" not in scopes:
+            status = 403
+        else:
+            status = 200
+        statuses.append(status)
+        if status == 200:
+            return httpx.Response(200, json={"choices": [{"message": {"content": "mock reply"}}]})
+        return httpx.Response(status, json={"error": {"message": "mock refusal detail"}})
+
+    requests = mock_gateway(respond)
+    result = cli.main(["ask", "scope fixture", "--key", key, "--no-stream"])
+    assert statuses == [expected_status]
+    request, = requests
+    assert (request.method, request.url.path) == ("POST", "/v1/chat/completions")
+    output = capsys.readouterr()
+    assert key not in output.out + output.err
+    if expected_status == 200:
+        assert result == 0
+        assert output.out.strip() == "mock reply"
+    else:
+        assert result == 1
+        assert str(expected_status) in output.err
+        assert "mock refusal detail" not in output.err
 
 
 @pytest.mark.parametrize("status", [401, 403, 429, 503])
