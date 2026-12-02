@@ -302,6 +302,36 @@ def test_opt_in_live_without_qa_key_skips(monkeypatch, capsys):
     assert "WEIO_QA_API_KEY is missing" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("status,body,expected", [
+    (200, b'{"tool_calling":true,"detail":"fixture body"}', 0),
+    (200, b'{"tool_calling":false}', 1),
+    (200, b'{"tool_calling":"true"}', 1),
+    (200, b'{"tool_calling":true,"error":{}}', 1),
+    (200, b'<html>fixture body</html>', 1),
+    (302, b'{"tool_calling":true}', 1),
+    (401, b'{"tool_calling":true}', 1),
+])
+def test_public_discovery_checks_only_the_fixed_anonymous_route(monkeypatch, capsys, status, body, expected):
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(status, content=body, headers={"Location": "https://elsewhere.example.test/v1"})
+
+    monkeypatch.setenv("WEIO_QA_API_KEY", "unused-fixture")
+    monkeypatch.setenv("WEIO_QA_BASE_URL", "https://ignored.example.test/v1")
+    client = httpx.Client(transport=httpx.MockTransport(respond), auth=("ignored", "ignored"),
+                          headers={"Cookie": "session=ignored"}, follow_redirects=True)
+    monkeypatch.setattr(httpx, "Client", lambda **_: client)
+    assert check_v1_readonly.main(["--public-discovery"]) == expected
+    request, = requests
+    assert (request.method, str(request.url), request.content) == ("GET", "https://api.weio.ai/v1", b"")
+    assert "authorization" not in request.headers and "cookie" not in request.headers
+    out = capsys.readouterr().out
+    assert out.startswith("PASS" if expected == 0 else "FAIL")
+    assert "fixture body" not in out and "unused-fixture" not in out
+
+
 @pytest.mark.parametrize("base", [
     "https://api.weio.ai/v1", "https://API.WEIO.AI./v1", "http://qa.example.test/v1",
     "https://qa.example.test/v1/usage", "https://qa.example.test/v1?value=1",

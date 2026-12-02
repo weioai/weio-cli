@@ -1,4 +1,4 @@
-"""Optional read-only check for an isolated QA deployment of the Weio gateway."""
+"""Optional read-only checks of public v1 discovery or an isolated QA gateway."""
 
 import argparse
 import os
@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+PUBLIC_DISCOVERY = "https://api.weio.ai/v1"
 PRODUCTION_HOSTS = {"weio.ai", "www.weio.ai", "app.weio.ai", "api.weio.ai"}
 
 
@@ -70,13 +71,40 @@ def probe(client, base, key):
     return 0
 
 
+def probe_public_discovery(client):
+    try:
+        request = httpx.Request("GET", PUBLIC_DISCOVERY)
+        response = client.send(request, auth=None, follow_redirects=False)
+    except httpx.HTTPError:
+        print("FAIL public GET /v1 transport")
+        return 1
+    if response.status_code != 200:
+        print(f"FAIL public GET /v1 HTTP {response.status_code}")
+        return 1
+    try:
+        document = response.json()
+    except ValueError:
+        document = None
+    if not isinstance(document, dict) or "error" in document or document.get("tool_calling") is not True:
+        print("FAIL public GET /v1 missing advertised tool-calling capability")
+        return 1
+    print("PASS public GET /v1 HTTP 200 tool_calling=true")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live-readonly", action="store_true",
-                        help="Use WEIO_QA_API_KEY and WEIO_QA_BASE_URL for GET models and usage.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--public-discovery", action="store_true",
+                      help="Check the public GET /v1 capability without credentials.")
+    mode.add_argument("--live-readonly", action="store_true",
+                      help="Use WEIO_QA_API_KEY and WEIO_QA_BASE_URL for GET models and usage.")
     args = parser.parse_args(argv)
+    if args.public_discovery:
+        with httpx.Client(timeout=10.0, follow_redirects=False, trust_env=False) as client:
+            return probe_public_discovery(client)
     if not args.live_readonly:
-        print("SKIP live check. Use --live-readonly with an isolated QA gateway.")
+        print("SKIP live check. Use --public-discovery or --live-readonly with an isolated QA gateway.")
         return 0
     key = os.environ.get("WEIO_QA_API_KEY", "").strip()
     if not key:
