@@ -256,6 +256,17 @@ def cmd_ping(args) -> int:
     return 0 if ok else 1
 
 
+def cmd_doctor(args) -> int:
+    from .doctor import diagnose
+    return diagnose(args)
+
+
+def cmd_completion(args) -> int:
+    from .completion import render_completion
+    sys.stdout.write(render_completion(build_parser(), args.shell))
+    return 0
+
+
 def cmd_ask(args) -> int:
     try:
         client = _make_client(args)
@@ -641,6 +652,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("ping", parents=[common], help="Check connectivity and key")
     sp.set_defaults(func=cmd_ping)
 
+    sp = sub.add_parser("doctor", parents=[common], help="Diagnose CLI settings and gateway reachability")
+    sp.set_defaults(func=cmd_doctor)
+
+    sp = sub.add_parser("completion", help="Print a shell completion script")
+    sp.add_argument("shell", choices=("bash", "zsh", "fish"))
+    sp.set_defaults(func=cmd_completion)
+
     sp = sub.add_parser("ask", parents=[common], help="One-shot question (no file edits)")
     sp.add_argument("message")
     sp.add_argument("--no-stream", action="store_true")
@@ -706,7 +724,7 @@ def main(argv=None) -> int:
         argv = [a for a in argv if a not in _yolo_flags]
 
     known = {"login", "logout", "whoami", "models", "ping", "ask", "chat", "code", "tui", "update",
-             "usage", "ledger", "config", "agent"}
+             "usage", "ledger", "config", "agent", "doctor", "completion"}
     # Bare `weio` (no args) → interactive coding TUI, like Claude Code.
     if not argv:
         argv = ["tui"]
@@ -730,7 +748,7 @@ def main(argv=None) -> int:
         return 130
     # Throttled, fail-silent update notice (skipped for tui — it shows its own
     # in the header — and for the update command itself).
-    if args.command not in ("update", "tui"):
+    if args.command not in ("update", "tui", "doctor", "completion"):
         try:
             from . import updater
             notice = updater.update_notice()

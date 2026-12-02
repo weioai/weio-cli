@@ -8,6 +8,8 @@ import pytest
 import check_packaged_cli
 import check_release_payload
 
+VERSION_FIELD = f"Version: {check_packaged_cli.RELEASE_VERSION}".encode()
+
 
 def write_archive(path, member_name, data, mode):
     path.parent.mkdir(exist_ok=True)
@@ -60,17 +62,18 @@ def test_refuses_unpinned_seal(release_archives):
 
 @pytest.fixture
 def package_pair(tmp_path):
-    prefix = "weio_ai-1.0.6"
+    version = check_packaged_cli.RELEASE_VERSION
+    prefix = f"weio_ai-{version}"
     readme = b"# Fixture README\n"
-    metadata = (b"Metadata-Version: 2.4\nName: weio-ai\nVersion: 1.0.6\n"
+    metadata = (b"Metadata-Version: 2.4\nName: weio-ai\n" + VERSION_FIELD + b"\n"
                 b"Requires-Python: >=3.9\nLicense-Expression: MIT\n\n" + readme)
     sdist = tmp_path / f"{prefix}.tar.gz"
     wheel = tmp_path / f"{prefix}-py3-none-any.whl"
 
     def write(wheel_metadata=metadata, *, source=None, wheel_members=None):
         source_members = {"README.md": readme, "PKG-INFO": metadata,
-                          "CHANGELOG.md": b"# Changelog\n\n## 1.0.6\n",
-                          "src/weio_cli/__init__.py": b"__version__ = '1.0.6'\n"}
+                          "CHANGELOG.md": f"# Changelog\n\n## {version}\n".encode(),
+                          "src/weio_cli/__init__.py": f"__version__ = {version!r}\n".encode()}
         source_members.update({f"tests/{name}": b"" for name in check_packaged_cli.FIXTURES})
         source_members.update(source or {})
         with tarfile.open(sdist, "w:gz") as package:
@@ -98,7 +101,7 @@ def test_accepts_matching_package_metadata(package_pair):
 
 @pytest.mark.parametrize("before,after,error", [
     (b"Fixture README", b"Stale README", "README descriptions differ"),
-    (b"Version: 1.0.6", b"Version: 1.0.5", "package metadata differs for Version"),
+    (VERSION_FIELD, b"Version: 1.0.5", "package metadata differs for Version"),
     (b"License-Expression: MIT", b"License-Expression: BSD-3-Clause", "package metadata differs for License-Expression"),
 ])
 def test_rejects_package_metadata_drift_before_install(package_pair, monkeypatch, before, after, error):
@@ -129,7 +132,6 @@ def test_rejects_retired_package_copy_and_version_drift(package_pair, overrides,
 
 def test_retired_development_classifier_refused(package_pair):
     write, metadata = package_pair
-    retired = metadata.replace(b"Version: 1.0.6\n",
-                               b"Version: 1.0.6\nClassifier: Development Status :: 4 - Beta\n")
+    retired = metadata.replace(VERSION_FIELD, VERSION_FIELD + b"\nClassifier: Development Status :: 4 - Beta")
     with pytest.raises(ValueError, match="retired development status classifier"):
         check_packaged_cli.packaged_release_match(*write(retired))
