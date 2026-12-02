@@ -119,6 +119,44 @@ def test_cli_uses_http_transport_without_resending(
     }
 
 
+@pytest.mark.parametrize("recover", [False, True], ids=["exit-after-failure", "recover"])
+@pytest.mark.parametrize("status", [200, 401], ids=["incomplete-stream", "auth-refusal"])
+def test_interactive_chat_keeps_only_completed_turns(monkeypatch, capsys, recover, status):
+    first = {"role": "user", "content": "first fixture question"}
+    failed = {"role": "user", "content": "failed fixture question"}
+    followup = {"role": "user", "content": "fresh fixture question"}
+    first_answer = {"role": "assistant", "content": "fixture response"}
+    interrupted = DELTA.replace(b"fixture response", b"partial fixture")
+    complete = httpx.Response(200, headers={"Content-Type": "text/event-stream"}, content=DELTA + DONE)
+    failure = (
+        httpx.Response(status, headers={"Content-Type": "text/event-stream"}, content=interrupted)
+        if status == 200 else httpx.Response(status, json={"error": {"message": "private fixture refusal"}})
+    )
+    prompts = iter([first["content"], failed["content"], *([followup["content"]] if recover else []), "", "exit"])
+    responses = iter([complete, failure, *([complete] if recover else [])])
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(prompts))
+
+    with http_gateway(monkeypatch, lambda *_: next(responses)) as requests:
+        command = ["chat", "--base", BASE, "--key", "interactive-fixture-key", "--model", "mid", "--max-tokens", "8"]
+        assert cli.main(command) == (0 if recover else 1)
+
+    messages = [[first], [first, first_answer, failed]]
+    if recover:
+        messages.append([first, first_answer, followup])
+    assert len(requests) == len(messages)
+    for (method, path, authorization, body), history in zip(requests, messages):
+        assert (method, path, authorization) == ("POST", "/v1/chat/completions", "Bearer interactive-fixture-key")
+        assert json.loads(body) == {
+            "model": "mid", "messages": history, "max_tokens": 8, "temperature": 0.7, "stream": True,
+        }
+    output = capsys.readouterr()
+    assert ("partial fixture" in output.out) == (status == 200)
+    expected_error = "Check the request outcome before retrying." if status == 200 else "Authentication failed (401)."
+    assert output.err.count(expected_error) == 1
+    assert "private fixture refusal" not in output.err + output.out
+    assert "interactive-fixture-key" not in output.err + output.out
+
+
 @pytest.mark.parametrize("command,route,expected_output", [
     ("models", "/v1/models", "auto"),
     ("ping", "/v1/models", "reachable, key valid"),

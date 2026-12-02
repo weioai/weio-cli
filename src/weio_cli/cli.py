@@ -285,6 +285,7 @@ def cmd_chat(args) -> int:
         return 2
     print(_c("Weio interactive chat.", "prompt"), "Ctrl-C or 'exit' to quit.\n")
     history: list[dict] = []
+    chat_status = 0
     while True:
         try:
             q = input(_c("you> ", "prompt")).strip()
@@ -314,9 +315,11 @@ def cmd_chat(args) -> int:
         except WeioError as e:
             print("\n" + _c(str(e), "error"), file=sys.stderr)
             history.pop()
+            chat_status = 1
             continue
         history.append({"role": "assistant", "content": acc})
-    return 0
+        chat_status = 0
+    return chat_status
 
 
 def _ledger_text(client: WeioClient, *, person: str | None = None, state: str | None = None,
