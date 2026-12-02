@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.10
+
+- Distinguish gateway request throttling from exhausted usage quota. Keep valid
+  Retry-After hints and show conservative guidance for unclassified HTTP 429
+  responses.
+
 ## 1.0.9
 
 - Report rejected API keys and rate limits consistently, including valid

@@ -178,6 +178,12 @@ Using a different OpenAI-compatible endpoint (e.g. a gateway on your LAN)? Point
 Requests count against your Weio account's monthly compute allowance.
 
 
+## Release 1.0.10
+
+The CLI distinguishes request rate limits from usage quota when the gateway
+supplies a recognized HTTP 429 error type. Retry-After hints are shown when
+valid. Responses without a recognized type retain general guidance.
+
 ## Release 1.0.9
 
 The CLI explains missing or invalid keys and gateway rate limits. It shows
