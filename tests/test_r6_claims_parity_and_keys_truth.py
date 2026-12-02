@@ -40,7 +40,7 @@ def test_readme_uses_account_onboarding_without_stale_launch_claims():
     assert ("closed " + "beta") not in (ROOT_DIR / "src/weio_cli/cli.py").read_text(encoding="utf-8").lower()
     assert "weio login                 # get a short code" in readme
     assert "sign in with google" in normalized
-    assert "weio coder is available to signed-in accounts" in normalized
+    assert "weio coder is available to signed-in accounts on a paid plan (lite, solo or plus)." in normalized
     assert "https://app.weio.ai/cli/device" in readme
     for forbidden in (
         "is live now",

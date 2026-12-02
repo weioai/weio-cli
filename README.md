@@ -15,8 +15,9 @@ Requires Python 3.9+.
 
 ## Authenticate
 
-Weio Coder is available to signed-in accounts. Sign in with Google at your
-[Weio account](https://app.weio.ai/login) and run `weio login` to connect the CLI. For manual setup, create a revocable API key in
+Weio Coder is available to signed-in accounts on a paid plan (Lite, Solo or
+Plus). Sign in with Google at your [Weio account](https://app.weio.ai/login)
+and run `weio login` to connect the CLI. For manual setup, create a revocable API key in
 [Workspace Keys](https://app.weio.ai/workspace/keys). Check the
 [API documentation](https://weio.ai/docs) for plan access and available endpoints.
 
