@@ -128,7 +128,7 @@ def cmd_login(args) -> int:
     # Fallback / explicit: paste a key from Settings → API & CLI (the dashboard path).
     if not key:
         print(_c(
-            "Create an API key in Settings -> API keys at https://app.weio.ai/workspace/keys (closed beta waitlist at https://app.weio.ai/request-access).",
+            "Create an API key in Settings -> API keys at https://app.weio.ai/workspace/keys.",
             "dim",
         ))
         try:
