@@ -3,16 +3,16 @@ name: Publish weio-ai to PyPI
 on:
   push:
     tags:
-      - v1.0.7
+      - v1.0.8
 
 permissions:
   contents: read
 
 jobs:
   verify-and-build:
-    name: Verify 1.0.7 sources and sealed digests
+    name: Verify 1.0.8 sources and sealed digests
     runs-on: ubuntu-latest
-    if: github.repository == 'weioai/weio-cli' && github.ref == 'refs/tags/v1.0.7'
+    if: github.repository == 'weioai/weio-cli' && github.ref == 'refs/tags/v1.0.8'
     outputs:
       verified: ${{ steps.verify.outputs.ok }}
     steps:
@@ -29,38 +29,38 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install --no-cache-dir pytest 'httpx>=0.24,<1' 'prompt_toolkit>=3.0,<4' twine
 
-      - name: Verify sealed 1.0.7 digests, README parity, and extracted sdist tests
+      - name: Verify sealed 1.0.8 digests, README parity, and extracted sdist tests
         id: verify
         run: |
           set -euo pipefail
-          RELEASE_DIR=release/weio-ai-107
-          actual_whl="$(sha256sum "${RELEASE_DIR}/weio_ai-1.0.7-py3-none-any.whl" | awk '{print $1}')"
-          actual_tar="$(sha256sum "${RELEASE_DIR}/weio_ai-1.0.7.tar.gz" | awk '{print $1}')"
-          test "${actual_whl}" = "128f3a29f542e9b86dee7bf0430c09848f4d54c3fcedde9e877d2f0bf9c45238"
-          test "${actual_tar}" = "a2057f6977d0e05e1ac7e282248206460b52ddddff68f076a46504efd279856d"
+          RELEASE_DIR=release/weio-ai-108
+          actual_whl="$(sha256sum "${RELEASE_DIR}/weio_ai-1.0.8-py3-none-any.whl" | awk '{print $1}')"
+          actual_tar="$(sha256sum "${RELEASE_DIR}/weio_ai-1.0.8.tar.gz" | awk '{print $1}')"
+          test "${actual_whl}" = "528a6f6140c8405fcbd75af7126c4140c79463bb0975b04584659db0649a0510"
+          test "${actual_tar}" = "ef5fdc6a49b5ed1dcb7ddbf23c87b9c93fb2b6a58537343debc19b31447939ff"
 
           tmpdir="$(mktemp -d)"
           trap 'rm -rf "$tmpdir"' EXIT
-          tar -xzf "${RELEASE_DIR}/weio_ai-1.0.7.tar.gz" -C "${tmpdir}"
-          python3 -c 'import hashlib, sys, zipfile; from pathlib import Path; wp, sd = Path(sys.argv[1]), Path(sys.argv[2]); exp = "f13f1aae9ece095db8f12b23e31627ba89202201edaf5820a28015579ed494c7"; assert hashlib.sha256((sd / "README.md").read_bytes()).hexdigest() == exp; assert hashlib.sha256((sd / "PKG-INFO").read_text("utf-8").split("\n\n", 1)[1].encode("utf-8")).hexdigest() == exp; zf = zipfile.ZipFile(wp); assert not [n for n in zf.namelist() if n.endswith(".pyc") or "__pycache__" in n]; assert hashlib.sha256(zf.read("weio_ai-1.0.7.dist-info/METADATA").decode("utf-8").split("\n\n", 1)[1].encode("utf-8")).hexdigest() == exp; print("PARITY_OK", exp)' "${RELEASE_DIR}/weio_ai-1.0.7-py3-none-any.whl" "${tmpdir}/weio_ai-1.0.7"
-          (cd "${tmpdir}/weio_ai-1.0.7" && PYTHONPATH=src PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 WEIO_NO_UPDATE_CHECK=1 python -B -m pytest -q -p no:cacheprovider)
+          tar -xzf "${RELEASE_DIR}/weio_ai-1.0.8.tar.gz" -C "${tmpdir}"
+          python3 -c 'import hashlib, sys, zipfile; from pathlib import Path; wp, sd = Path(sys.argv[1]), Path(sys.argv[2]); exp = "84467d20481faf8df43161b89c2dfab4cff71583313f40d3d8d986854de21761"; assert hashlib.sha256((sd / "README.md").read_bytes()).hexdigest() == exp; assert hashlib.sha256((sd / "PKG-INFO").read_text("utf-8").split("\n\n", 1)[1].encode("utf-8")).hexdigest() == exp; zf = zipfile.ZipFile(wp); assert not [n for n in zf.namelist() if n.endswith(".pyc") or "__pycache__" in n]; assert hashlib.sha256(zf.read("weio_ai-1.0.8.dist-info/METADATA").decode("utf-8").split("\n\n", 1)[1].encode("utf-8")).hexdigest() == exp; print("PARITY_OK", exp)' "${RELEASE_DIR}/weio_ai-1.0.8-py3-none-any.whl" "${tmpdir}/weio_ai-1.0.8"
+          (cd "${tmpdir}/weio_ai-1.0.8" && PYTHONPATH=src PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 WEIO_NO_UPDATE_CHECK=1 python -B -m pytest -q -p no:cacheprovider)
 
-          python3 -B -m twine check --strict "$RELEASE_DIR/weio_ai-1.0.7-py3-none-any.whl" "$RELEASE_DIR/weio_ai-1.0.7.tar.gz"
+          python3 -B -m twine check --strict "$RELEASE_DIR/weio_ai-1.0.8-py3-none-any.whl" "$RELEASE_DIR/weio_ai-1.0.8.tar.gz"
 
           mkdir -p dist
-          cp "${RELEASE_DIR}/weio_ai-1.0.7-py3-none-any.whl" "${RELEASE_DIR}/weio_ai-1.0.7.tar.gz" dist/
+          cp "${RELEASE_DIR}/weio_ai-1.0.8-py3-none-any.whl" "${RELEASE_DIR}/weio_ai-1.0.8.tar.gz" dist/
           echo "ok=true" >> "$GITHUB_OUTPUT"
 
-      - name: Upload verified 1.0.7 distribution artifacts to workflow run
+      - name: Upload verified 1.0.8 distribution artifacts to workflow run
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: weio-ai-107-dist
+          name: weio-ai-108-dist
           path: dist/
           if-no-files-found: error
           retention-days: 7
 
   publish-pypi:
-    name: Publish 1.0.7 to PyPI via OIDC Trusted Publishing
+    name: Publish 1.0.8 to PyPI via OIDC Trusted Publishing
     needs: verify-and-build
     if: needs.verify-and-build.outputs.verified == 'true'
     runs-on: ubuntu-latest
@@ -71,17 +71,17 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - name: Download verified 1.0.7 distribution artifacts
+      - name: Download verified 1.0.8 distribution artifacts
         uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
         with:
-          name: weio-ai-107-dist
+          name: weio-ai-108-dist
           path: dist/
 
       - name: Final digest check before OIDC upload
         run: |
           set -euo pipefail
-          test "$(sha256sum dist/weio_ai-1.0.7-py3-none-any.whl | awk '{print $1}')" = "128f3a29f542e9b86dee7bf0430c09848f4d54c3fcedde9e877d2f0bf9c45238"
-          test "$(sha256sum dist/weio_ai-1.0.7.tar.gz | awk '{print $1}')" = "a2057f6977d0e05e1ac7e282248206460b52ddddff68f076a46504efd279856d"
+          test "$(sha256sum dist/weio_ai-1.0.8-py3-none-any.whl | awk '{print $1}')" = "528a6f6140c8405fcbd75af7126c4140c79463bb0975b04584659db0649a0510"
+          test "$(sha256sum dist/weio_ai-1.0.8.tar.gz | awk '{print $1}')" = "ef5fdc6a49b5ed1dcb7ddbf23c87b9c93fb2b6a58537343debc19b31447939ff"
 
       - name: Publish package distributions to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

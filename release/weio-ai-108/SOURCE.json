@@ -1,0 +1,15 @@
+{
+  "version": "1.0.8",
+  "commit": "74aababb8f4c770d148caa6bbb7327765fbd4633",
+  "published_base_commit": "269d311b4841bc930409855cdeea16fdaf5a370d",
+  "reviewed_hardening_commit": "e338780ca127f27c9d85663361d4a9c1ef6250d5",
+  "release_owner_decision": "c02-cli-hardening-intake-0452",
+  "release_owner_decision_sha256": "fe74996255bdfa5609a3f2ce92ef78ad3a72c81ab14c90a3fe0d8c5e166a3e1b",
+  "source_date_epoch": 1796215937,
+  "readme_sha256": "84467d20481faf8df43161b89c2dfab4cff71583313f40d3d8d986854de21761",
+  "artifacts": {
+    "weio_ai-1.0.8-py3-none-any.whl": "528a6f6140c8405fcbd75af7126c4140c79463bb0975b04584659db0649a0510",
+    "weio_ai-1.0.8.tar.gz": "ef5fdc6a49b5ed1dcb7ddbf23c87b9c93fb2b6a58537343debc19b31447939ff"
+  },
+  "twine_check": "strict pass"
+}
