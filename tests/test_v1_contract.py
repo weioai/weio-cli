@@ -5,6 +5,7 @@ import httpx
 import pytest
 
 import check_v1_readonly
+from weio_cli import cli
 from weio_cli.client import WeioClient, WeioError
 from weio_cli.config import DEFAULT_BASE
 
@@ -72,6 +73,65 @@ def test_malformed_contract_reply_fails_without_replay(mock_gateway, method, rep
     args = ([{"role": "user", "content": "offline prompt"}],) if method == "chat" else ()
     with pytest.raises(WeioError, match=message):
         getattr(client, method)(*args)
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("terminal", [
+    "data: [DONE]\n\n",
+    'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+])
+def test_stream_accepts_completion_signals(mock_gateway, terminal):
+    stream = 'data: {"choices":[{"delta":{"content":"complete"}}]}\n\n' + terminal
+    requests = mock_gateway(lambda _: httpx.Response(
+        200, headers={"Content-Type": "text/event-stream"}, text=stream,
+    ))
+    client = WeioClient("qa-scoped-fixture", DEFAULT_BASE)
+    assert list(client.chat_stream([{"role": "user", "content": "stream fixture"}])) == ["complete"]
+    request, = requests
+    assert request.method == "POST" and request.url.path == "/v1/chat/completions"
+
+
+@pytest.mark.parametrize("finish_reason", [None, "unknown"])
+def test_cli_returns_failure_for_stream_ended_before_completion(
+    mock_gateway, monkeypatch, capsys, finish_reason
+):
+    monkeypatch.delenv("WEIO_BASE", raising=False)
+    requests = mock_gateway(lambda _: httpx.Response(
+        200, headers={"Content-Type": "text/event-stream"},
+        text="data: " + json.dumps({"choices": [{
+            "delta": {"content": "partial"}, "finish_reason": finish_reason,
+        }]}) + "\n\n",
+    ))
+    assert cli.main(["ask", "stream fixture", "--key", "qa-scoped-fixture"]) == 1
+    out, err = capsys.readouterr()
+    assert out == "partial"
+    assert "ended before completion" in err
+    assert "check the request outcome before retrying" in err.lower()
+    assert "qa-scoped-fixture" not in out + err
+    request, = requests
+    assert request.method == "POST" and request.url.path == "/v1/chat/completions"
+
+
+def test_stream_error_after_terminal_choice_is_not_accepted(mock_gateway):
+    stream = (
+        'data: {"choices":[{"delta":{"content":"partial"},"finish_reason":"stop"}]}\n\n'
+        'data: {"error":{"message":"private gateway fixture detail"}}\n\n'
+    )
+    requests = mock_gateway(lambda _: httpx.Response(
+        200, headers={"Content-Type": "text/event-stream"}, text=stream,
+    ))
+    client = WeioClient("qa-scoped-fixture", DEFAULT_BASE)
+    with pytest.raises(WeioError, match=r"^Malformed event-stream completion\.$"):
+        list(client.chat_stream([{"role": "user", "content": "stream fixture"}]))
+    assert len(requests) == 1
+
+
+def test_stream_preserves_buffered_json_gateway_fallback(mock_gateway):
+    requests = mock_gateway(lambda _: httpx.Response(
+        200, json={"choices": [{"message": {"content": "buffered"}}]},
+    ))
+    client = WeioClient("qa-scoped-fixture", DEFAULT_BASE)
+    assert list(client.chat_stream([{"role": "user", "content": "stream fixture"}])) == ["buffered"]
     assert len(requests) == 1
 
 

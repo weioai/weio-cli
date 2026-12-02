@@ -207,7 +207,7 @@ class WeioClient:
 
     def chat_stream(self, messages: list[dict], *, max_tokens: int = 2048,
                     temperature: float = 0.7, model: Optional[str] = None) -> Iterator[str]:
-        """Yield text deltas; malformed or empty streams fail without retry."""
+        """Yield text deltas; a stream must signal completion before EOF."""
         payload = {
             "model": model or self.model,
             "messages": messages,
@@ -239,8 +239,10 @@ class WeioClient:
                     return
 
                 saw_delta = False
+                completed = False
                 for event in self._sse_events(r.iter_lines()):
                     if event == "[DONE]":
+                        completed = True
                         break
                     try:
                         doc = json.loads(event)
@@ -248,7 +250,12 @@ class WeioClient:
                             raise ValueError("invalid event")
                         if not doc["choices"]:
                             continue
-                        delta = doc["choices"][0].get("delta", {}).get("content")
+                        choice = doc["choices"][0]
+                        delta = choice.get("delta", {}).get("content")
+                        # Some compatible gateways end after the final choice frame.
+                        completed = choice.get("finish_reason") in (
+                            "stop", "length", "content_filter", "tool_calls", "function_call",
+                        )
                         if delta is not None and not isinstance(delta, str):
                             raise ValueError("invalid delta")
                         if delta:
@@ -256,8 +263,11 @@ class WeioClient:
                             yield delta
                     except (KeyError, IndexError, TypeError, AttributeError, ValueError, json.JSONDecodeError) as e:
                         raise WeioError("Malformed event-stream completion.") from e
+                if not completed:
+                    raise WeioError(
+                        "Gateway stream ended before completion. Check the request outcome before retrying."
+                    )
                 if not saw_delta:
-                    # The first call may already have incurred cost; never retry it silently.
                     raise WeioError("Gateway stream returned no assistant text.")
         except httpx.HTTPError as e:
             raise WeioError("Network error talking to the gateway.") from e
