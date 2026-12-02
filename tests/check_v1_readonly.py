@@ -45,6 +45,34 @@ def probe_anonymous_reads(client, base):
     return 0
 
 
+def nonempty_text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def valid_model_registry(data):
+    entries = data.get("data")
+    if data.get("object") != "list" or not isinstance(entries, list):
+        return False
+    return not entries or any(
+        isinstance(item, dict) and nonempty_text(item.get("id"))
+        and isinstance(item.get("description", ""), str) and isinstance(item.get("availability", ""), str)
+        for item in entries
+    )
+
+
+def valid_account_usage(data):
+    org_name = data.get("org_name")
+    if (data.get("success") is False
+            or not nonempty_text(data.get("email")) or not nonempty_text(data.get("tier"))
+            or (org_name is not None and not isinstance(org_name, str))):
+        return False
+    limit = data.get("daily_token_limit")
+    if type(limit) is int and limit == (1 << 31) - 1:
+        return True  # Monthly plans use a sentinel in the legacy daily counters.
+    values = (data.get("daily_tokens_used"), limit, data.get("daily_tokens_remaining"))
+    return all(type(value) is int and 0 <= value < (1 << 63) for value in values)
+
+
 def probe(client, base, key):
     if probe_anonymous_reads(client, base):
         return 1
@@ -65,11 +93,8 @@ def probe(client, base, key):
         if not isinstance(data, dict) or "error" in data:
             print(f"FAIL GET /v1/{route} response shape")
             return 1
-        if route == "models":
-            valid = data.get("object") == "list" and isinstance(data.get("data"), list)
-        else:
-            valid = isinstance(data.get("tier"), str) and bool(data["tier"]) and data.get("success") is not False
-        if not valid:
+        validator = valid_model_registry if route == "models" else valid_account_usage
+        if not validator(data):
             print(f"FAIL GET /v1/{route} response shape")
             return 1
         print(f"PASS GET /v1/{route}")

@@ -227,7 +227,12 @@ def test_buffered_stream_fallback_keeps_usage_state_on_invalid_counters(mock_gat
     assert len(requests) == 1
 
 
-def test_readonly_probe_checks_bearer_requirement_and_hides_account_data(capsys):
+@pytest.mark.parametrize("entries", [[], [{"id": "fixture"}, None]], ids=["empty", "mixed"])
+@pytest.mark.parametrize("counters", [
+    {"daily_tokens_used": 4, "daily_token_limit": 10, "daily_tokens_remaining": 6},
+    {"daily_token_limit": (1 << 31) - 1},
+], ids=["daily", "monthly"])
+def test_readonly_probe_checks_bearer_requirement_and_hides_account_data(capsys, counters, entries):
     requests = []
 
     def respond(request):
@@ -235,8 +240,8 @@ def test_readonly_probe_checks_bearer_requirement_and_hides_account_data(capsys)
         if "authorization" not in request.headers:
             return httpx.Response(401, headers={"Set-Cookie": "session=synthetic; Path=/"})
         if request.url.path == "/v1/models":
-            return httpx.Response(200, json={"object": "list", "data": [{"id": "fixture"}]})
-        return httpx.Response(200, json={"tier": "solo", "email": "offline@example.test"})
+            return httpx.Response(200, json={"object": "list", "data": entries})
+        return httpx.Response(200, json={"tier": "solo", "email": "offline@example.test", **counters})
 
     with httpx.Client(transport=httpx.MockTransport(respond),
                       headers={"Authorization": "Bearer ignored-fixture"}, follow_redirects=True) as client:
@@ -254,6 +259,43 @@ def test_readonly_probe_checks_bearer_requirement_and_hides_account_data(capsys)
         "PASS anonymous GET /v1/models HTTP 401", "PASS anonymous GET /v1/usage HTTP 401",
         "PASS GET /v1/models", "PASS GET /v1/usage",
     ]
+
+
+@pytest.mark.parametrize("route,invalid_payload", [
+    ("models", {"object": "list", "data": [{"id": " \t"}, None]}),
+    ("models", {"object": "list", "data": [{"id": "auto", "availability": None}]}),
+    ("usage", {"email": None}),
+    ("usage", {"tier": " \t"}),
+    ("usage", {"org_name": {}}),
+    ("usage", {"daily_tokens_remaining": None}),
+    ("usage", {"daily_tokens_used": True}),
+    ("usage", {"daily_token_limit": -1}),
+    ("usage", {"daily_token_limit": 1 << 63}),
+])
+def test_readonly_probe_rejects_unusable_authenticated_payloads(capsys, route, invalid_payload):
+    requests = []
+    models = {"object": "list", "data": [{"id": "auto"}]}
+    usage = {"tier": "solo", "email": "offline@example.test",
+             "daily_tokens_used": 4, "daily_token_limit": 10, "daily_tokens_remaining": 6}
+
+    def respond(request):
+        requests.append(request)
+        if "authorization" not in request.headers:
+            return httpx.Response(401)
+        path = request.url.path
+        if path == f"/v1/{route}":
+            payload = invalid_payload if route == "models" else {**usage, **invalid_payload}
+            return httpx.Response(200, json=payload)
+        return httpx.Response(200, json=models if path == "/v1/models" else usage)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        assert check_v1_readonly.probe(client, "https://qa.example.test/v1", "qa-fixture") == 1
+    assert [request.url.path for request in requests[2:]] == (
+        ["/v1/models"] if route == "models" else ["/v1/models", "/v1/usage"]
+    )
+    output = capsys.readouterr().out
+    assert output.splitlines()[-1] == f"FAIL GET /v1/{route} response shape"
+    assert "offline@example.test" not in output and "qa-fixture" not in output
 
 
 @pytest.mark.parametrize("route", ["models", "usage"])
