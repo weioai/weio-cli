@@ -311,6 +311,38 @@ def test_completion_http_errors_are_consistent_and_never_retried(mock_gateway, m
     assert (request.method, request.url.path) == ("POST", "/v1/chat/completions")
 
 
+@pytest.mark.parametrize("mode", ["chat", "chat_with_tools", "chat_stream"])
+@pytest.mark.parametrize("status", [201, 202, 302, 307])
+def test_completion_requires_http_200_even_if_body_looks_valid(mock_gateway, mode, status):
+    requests = mock_gateway(lambda _: httpx.Response(
+        status,
+        headers={"Location": "https://elsewhere.example.test/v1/chat/completions"},
+        json={"choices": [{"message": {"content": "not a completed response"}}],
+              "usage": {"total_tokens": 7}},
+    ))
+    client = WeioClient("qa-scoped-fixture", DEFAULT_BASE)
+    with pytest.raises(WeioError, match=rf"Unexpected completion status \({status}\)") as failure:
+        result = getattr(client, mode)([{"role": "user", "content": "completion status fixture"}])
+        if mode == "chat_stream":
+            list(result)
+    assert "Check the request outcome before retrying" in str(failure.value)
+    assert client.last_usage == {} and client.session_tokens == 0
+    request, = requests
+    assert (request.method, str(request.url)) == ("POST", DEFAULT_BASE + "/chat/completions")
+
+
+def test_cli_rejects_redirect_with_stream_events(mock_gateway, capsys):
+    requests = mock_gateway(lambda _: httpx.Response(
+        302, headers={"Content-Type": "text/event-stream", "Location": "https://elsewhere.example.test/"},
+        text='data: {"choices":[{"delta":{"content":"not a completed response"}}]}\n\ndata: [DONE]\n\n',
+    ))
+    assert cli.main(["ask", "status fixture", "--base", DEFAULT_BASE, "--key", "qa-scoped-fixture"]) == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "Unexpected completion status (302)" in output.err
+    assert len(requests) == 1
+
+
 def test_stream_http_failure_is_reported_without_consuming_error_body(mock_gateway):
     class UnreadableErrorBody(httpx.SyncByteStream):
         def __iter__(self):

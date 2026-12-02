@@ -34,6 +34,8 @@ _CHAT_HTTP_ERRORS = {
 def _check_chat_status(status: int) -> None:
     if status >= 400:
         raise WeioError(_CHAT_HTTP_ERRORS.get(status, f"Gateway error {status}."))
+    if status != 200:
+        raise WeioError(f"Unexpected completion status ({status}). Check the request outcome before retrying.")
 
 
 def _chat_transport_error(cause: httpx.HTTPError) -> WeioError:
