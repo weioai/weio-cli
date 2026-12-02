@@ -69,20 +69,73 @@ def _retry_after_hint(value: str, service: str) -> str:
     return ""
 
 
+_MAX_RATE_LIMIT_BODY = 4096
+
+
+def _read_fixed_length_error(response: httpx.Response) -> bytes | None:
+    size = response.headers.get("Content-Length", "").strip()
+    encoding = response.headers.get("Content-Encoding", "").strip().lower()
+    if (encoding not in ("", "identity") or "Transfer-Encoding" in response.headers
+            or len(size) > 4 or not size.isascii() or not size.isdecimal()):
+        return None
+    expected = int(size)
+    if expected == 0 or expected > _MAX_RATE_LIMIT_BODY:
+        return None
+
+    body = bytearray()
+    try:
+        for chunk in response.iter_raw():
+            if len(body) + len(chunk) > expected:
+                return None
+            body.extend(chunk)
+            if len(body) == expected:
+                return bytes(body)
+    except (httpx.HTTPError, httpx.StreamError):
+        return None
+    return None
+
+
+def _gateway_limit_type(response: httpx.Response, *, read_stream: bool) -> str | None:
+    media_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+    if media_type != "application/json":
+        return None
+    try:
+        body = response.content
+    except httpx.ResponseNotRead:
+        body = _read_fixed_length_error(response) if read_stream else None
+    if body is None or len(body) > _MAX_RATE_LIMIT_BODY:
+        return None
+    try:
+        payload = json.loads(body)
+    except (ValueError, RecursionError):
+        return None
+    error = payload.get("error") if isinstance(payload, dict) else None
+    kind = error.get("type") if isinstance(error, dict) else None
+    return kind if isinstance(kind, str) else None
+
+
 def check_request_refusal(response: httpx.Response, *, service: str = "Gateway",
-                          auth_message: str = _API_KEY_REFUSED) -> None:
+                          auth_message: str = _API_KEY_REFUSED, read_stream: bool = False) -> None:
     if response.status_code == 401:
         raise WeioAuthError(auth_message)
     if response.status_code == 429:
-        if service == "Gateway":
-            message = "Gateway rate limit or usage quota reached (429). Check your account usage and gateway limits."
-        else:
+        if service != "Gateway":
             message = f"{service} rate limit reached (429). Wait before trying again."
+        else:
+            kind = _gateway_limit_type(response, read_stream=read_stream)
+            if kind in ("rate_limit_error", "rate_limit_exceeded"):
+                message = ("Gateway request rate limit reached (429). "
+                           "Confirm the request was refused before dispatch and back off before retrying.")
+            elif kind == "insufficient_quota":
+                message = "Gateway usage quota reached (429). Run `weio usage` to review limits before retrying."
+            else:
+                message = ("Gateway rate limit or usage quota reached (429). "
+                           "Check your account usage and the request outcome before retrying.")
         raise WeioRateLimitError(message + _retry_after_hint(response.headers.get("Retry-After", ""), service))
 
 
-def _check_chat_status(response: httpx.Response) -> None:
-    check_request_refusal(response)
+def _check_chat_status(response: httpx.Response, *, read_stream: bool = False) -> None:
+    check_request_refusal(response, read_stream=read_stream)
     status = response.status_code
     if status >= 400:
         message = _CHAT_HTTP_ERRORS.get(status)
@@ -324,7 +377,7 @@ class WeioClient:
         try:
             with httpx.stream("POST", f"{self.base}/chat/completions",
                               headers=self._headers(), json=payload, timeout=self.timeout) as r:
-                _check_chat_status(r)
+                _check_chat_status(r, read_stream=True)
 
                 ctype = r.headers.get("content-type", "").lower()
                 # Some gateways return a buffered completion for stream=true.

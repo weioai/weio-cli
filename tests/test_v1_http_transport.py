@@ -384,3 +384,26 @@ def test_device_login_verifies_issued_key_before_saving(
         assert "revoke the unused “Weio CLI (device code)” key" in output.err
         if models_status is None:
             assert "approval arrived at or after the sign-in deadline" in output.err
+
+
+@pytest.mark.parametrize("kind,guidance", [
+    ("rate_limit_error", "back off before retrying"),
+    ("insufficient_quota", "Run `weio usage`"),
+])
+def test_streamed_429_uses_small_json_error_over_local_http(monkeypatch, capsys, kind, guidance):
+    def respond(*_):
+        return httpx.Response(429, headers={"Retry-After": "18"}, json={
+            "error": {"type": kind, "message": "private error detail"},
+        })
+
+    with http_gateway(monkeypatch, respond) as requests:
+        assert cli.main(["ask", "fixture", "--base", BASE, "--key", "request-fixture"]) == 1
+
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert guidance in output.err
+    assert "Gateway Retry-After: 18 seconds." in output.err
+    assert "private error detail" not in output.err
+    assert "request-fixture" not in output.err and "Traceback" not in output.err
+    (method, path, _, _), = requests
+    assert (method, path) == ("POST", "/v1/chat/completions")

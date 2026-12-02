@@ -551,8 +551,10 @@ def test_probe_validates_qa_base_before_network(monkeypatch, capsys, base):
         (401, "invalid_api_key", "Check your API key"),
         (402, "payment_required", "payment or available credits"),
         (403, "insufficient_scope", "Check your key scope"),
-        (429, "rate_limit_exceeded", "rate limit or usage quota"),
-        (429, "insufficient_quota", "rate limit or usage quota"),
+        (429, "rate_limit_exceeded", "back off before retrying"),
+        (429, "rate_limit_error", "back off before retrying"),
+        (429, "insufficient_quota", "Run `weio usage`"),
+        (429, "unrecognized_fixture_type", "Check your account usage and the request outcome"),
         (503, "service_unavailable", "Check the request outcome before retrying"),
     ],
 )
@@ -669,3 +671,83 @@ def test_cli_reports_interrupted_stream_after_partial_output(mock_gateway, capsy
     assert "qa-scoped-fixture" not in output.err
     request, = requests
     assert (request.method, request.url.path) == ("POST", "/v1/chat/completions")
+
+
+@pytest.mark.parametrize("headers", [
+    {"Content-Type": "text/html", "Content-Length": "60"},
+    {"Content-Type": "application/json"},
+    {"Content-Type": "application/json", "Content-Length": "4097"},
+    {"Content-Type": "application/json", "Content-Length": "60, 60"},
+    {"Content-Type": "application/json", "Content-Length": "60", "Content-Encoding": "gzip"},
+    {"Content-Type": "application/json", "Content-Length": "60", "Transfer-Encoding": "chunked"},
+])
+def test_streamed_429_skips_error_bodies_without_a_safe_length(mock_gateway, headers):
+    class UnreadBody(httpx.SyncByteStream):
+        def __iter__(self):
+            pytest.fail("unexpected read of a streaming refusal body")
+
+    requests = mock_gateway(lambda _: httpx.Response(
+        429, headers={"Retry-After": "17", **headers}, stream=UnreadBody(),
+    ))
+    client = WeioClient("rate-limit-fixture", DEFAULT_BASE)
+    with pytest.raises(WeioError, match="rate limit or usage quota") as failure:
+        list(client.chat_stream([{"role": "user", "content": "fixture"}]))
+    assert "Gateway Retry-After: 17 seconds." in str(failure.value)
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("response_kind", ["short", "overlength", "malformed", "read_timeout"])
+def test_streamed_429_retains_status_when_error_body_is_unusable(mock_gateway, response_kind):
+    payload = b'{"error":{"type":"insufficient_quota"}}'
+    size = len(payload)
+    contents = payload
+    if response_kind == "short":
+        contents = payload[:-1]
+    elif response_kind == "overlength":
+        contents = payload + b" "
+    elif response_kind == "malformed":
+        contents = b"unparseable fixture"
+        size = len(contents)
+
+    class RefusalBody(httpx.SyncByteStream):
+        def __iter__(self):
+            if response_kind == "read_timeout":
+                raise httpx.ReadTimeout("private fixture detail")
+            yield contents
+
+    requests = mock_gateway(lambda _: httpx.Response(
+        429, headers={"Content-Type": "application/json", "Content-Length": str(size), "Retry-After": "17"},
+        stream=RefusalBody(),
+    ))
+    client = WeioClient("rate-limit-fixture", DEFAULT_BASE)
+    with pytest.raises(WeioError, match="rate limit or usage quota") as failure:
+        list(client.chat_stream([{"role": "user", "content": "fixture"}]))
+    assert "Gateway Retry-After: 17 seconds." in str(failure.value)
+    assert "private fixture detail" not in str(failure.value)
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("path,call", [
+    ("/v1", lambda client: client.probe_tool_calling()),
+    ("/v1/models", lambda client: client.models()),
+    ("/v1/usage", lambda client: client.usage()),
+])
+def test_r10_gateway_reads_surface_quota_guidance(mock_gateway, path, call):
+    requests = mock_gateway(lambda _: httpx.Response(
+        429, json={"error":{"type":"insufficient_quota","message":"private fixture detail"}},
+    ))
+    with pytest.raises(WeioError, match="Run `weio usage`") as failure:
+        call(WeioClient("rate-limit-fixture", DEFAULT_BASE))
+    assert "private fixture detail" not in str(failure.value)
+    request, = requests
+    assert (request.method, request.url.path) == ("GET", path)
+
+
+def test_overlength_buffered_429_keeps_generic_guidance(mock_gateway):
+    requests = mock_gateway(lambda _: httpx.Response(
+        429, json={"error": {"type": "insufficient_quota", "message": "private fixture " * 400}},
+    ))
+    with pytest.raises(WeioError, match="rate limit or usage quota") as failure:
+        WeioClient("rate-limit-fixture", DEFAULT_BASE).models()
+    assert "private fixture" not in str(failure.value)
+    assert len(requests) == 1
