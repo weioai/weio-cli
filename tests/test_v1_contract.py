@@ -211,6 +211,49 @@ def test_buffered_stream_fallback_rejects_native_tool_calls(mock_gateway, capsys
     assert request.method == "POST" and request.url.path == "/v1/chat/completions"
 
 
+@pytest.mark.parametrize("choice", [
+    {"delta": {"tool_calls": [{"index": 0, "function": {"name": "fixture_tool"}}]}},
+    {"delta": {"function_call": {"name": "fixture_tool"}}},
+    {"delta": {}, "finish_reason": "tool_calls"},
+    {"delta": {}, "finish_reason": "function_call"},
+], ids=["tool-delta", "function-delta", "tool-finish", "function-finish"])
+def test_text_stream_rejects_tool_turn_after_text(mock_gateway, capsys, choice):
+    stream = (
+        'data: {"choices":[{"delta":{"content":"partial fixture"}}]}\n\n'
+        f'data: {json.dumps({"choices": [choice]})}\n\n'
+        "data: [DONE]\n\n"
+    )
+    requests = mock_gateway(lambda _: httpx.Response(
+        200, headers={"Content-Type": "text/event-stream"}, text=stream,
+    ))
+    command = ["ask", "stream fixture", "--base", DEFAULT_BASE, "--key", "qa-scoped-fixture"]
+    assert cli.main(command) == 1
+    output = capsys.readouterr()
+    assert output.out == "partial fixture"
+    assert "Native tool calls cannot be run in fence mode" in output.err
+    assert "fixture_tool" not in output.err + output.out
+    request, = requests
+    assert request.method == "POST" and request.url.path == "/v1/chat/completions"
+
+
+@pytest.mark.parametrize("choice", [
+    {"message": {"content": "fixture response"}, "finish_reason": "tool_calls"},
+    {"message": {"content": "fixture response"}, "finish_reason": "function_call"},
+    {"message": {"content": "fixture response", "function_call": {"name": "fixture_tool"}}},
+    {"message": {"tool_calls": [{"function": {"name": "fixture_tool"}}]}},
+], ids=["tool-finish", "function-finish", "function-message", "tool-only-message"])
+def test_buffered_text_rejects_tool_turn(mock_gateway, capsys, choice):
+    requests = mock_gateway(lambda _: httpx.Response(200, json={"choices": [choice]}))
+    command = ["ask", "buffered fixture", "--base", DEFAULT_BASE, "--key", "qa-scoped-fixture", "--no-stream"]
+    assert cli.main(command) == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "Native tool calls cannot be run in fence mode" in output.err
+    assert "fixture_tool" not in output.err
+    request, = requests
+    assert request.method == "POST" and request.url.path == "/v1/chat/completions"
+
+
 @pytest.mark.parametrize("usage", [{"total_tokens": True}, {"total_tokens": -1}, "invalid usage"])
 def test_buffered_stream_fallback_keeps_usage_state_on_invalid_counters(mock_gateway, usage):
     requests = mock_gateway(lambda _: httpx.Response(200, json={

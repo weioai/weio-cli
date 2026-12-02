@@ -38,6 +38,12 @@ def _check_chat_status(status: int) -> None:
         raise WeioError(f"Unexpected completion status ({status}). Check the request outcome before retrying.")
 
 
+def _reject_tool_call_in_text_completion(finish_reason: Optional[str], message: dict) -> None:
+    if (finish_reason in ("tool_calls", "function_call")
+            or message.get("tool_calls") or message.get("function_call")):
+        raise WeioError("Native tool calls cannot be run in fence mode.")
+
+
 def _chat_transport_error(cause: httpx.HTTPError) -> WeioError:
     message = "Network error talking to the gateway."
     if not isinstance(cause, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)):
@@ -118,14 +124,14 @@ class WeioClient:
             if not isinstance(data, dict) or "error" in data:
                 raise WeioError("Gateway returned an error response.")
             self._record_usage(data)
-            message = data["choices"][0]["message"]
+            choice = data["choices"][0]
+            message = choice["message"]
+            _reject_tool_call_in_text_completion(choice.get("finish_reason"), message)
             content = message["content"]
-            if message.get("tool_calls"):
-                raise WeioError("Native tool calls cannot be run in fence mode.")
             if not isinstance(content, str):
                 raise WeioError("Gateway returned no assistant text.")
             return content
-        except (KeyError, IndexError, TypeError, ValueError) as e:
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError) as e:
             raise WeioError("Unexpected response shape.") from e
 
     def chat(self, messages: list[dict], *, max_tokens: int = 2048,
@@ -269,11 +275,12 @@ class WeioClient:
                         if not doc["choices"]:
                             continue
                         choice = doc["choices"][0]
-                        delta = choice.get("delta", {}).get("content")
+                        chunk = choice.get("delta", {})
+                        finish_reason = choice.get("finish_reason")
+                        _reject_tool_call_in_text_completion(finish_reason, chunk)
+                        delta = chunk.get("content")
                         # Some compatible gateways end after the final choice frame.
-                        completed = choice.get("finish_reason") in (
-                            "stop", "length", "content_filter", "tool_calls", "function_call",
-                        )
+                        completed = finish_reason in ("stop", "length", "content_filter")
                         if delta is not None and not isinstance(delta, str):
                             raise ValueError("invalid delta")
                         if delta:
