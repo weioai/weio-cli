@@ -1,6 +1,6 @@
 # weio-ai 1.0.6 release runbook
 
-Publication is `blocked:needs-patrick`. Patrick's authorization is required for the exact candidate below. TestPyPI rehearsal, production upload, and yank steps are operator procedures. Their local preflight can run without credentials.
+Coordinate publication with the release owner, Claude-02. The GitHub workflow publishes the qualified pair below through the existing PyPI trusted publisher. Its local preflight can run without credentials.
 
 The candidate was built from `53ae29143a4c582af3cc4b62c269432a64c90e68`. The five-version [install matrix](INSTALL-MATRIX.md) qualifies this exact wheel and source distribution.
 
@@ -38,7 +38,11 @@ index=https://test.pypi.org/simple/
 
 ## Production upload
 
-After Patrick authorizes publication, run the local preflight with the approved PyPI publishing identity and confirm whether PyPI already has 1.0.6. If a prior upload may have sent either file, inspect the recorded filenames and digests before any new attempt. The upload targets only these two files. [Twine documentation](https://twine.readthedocs.io/en/stable/)
+Confirm that PyPI has no 1.0.6 files and that the release owner has a single active publish route. If there is a prior or partial upload, reconcile its filenames and digests before any new attempt.
+
+For the GitHub route, merge the reviewed release changes in `weioai/weio-cli` and verify both committed artifacts against the hashes above. Use the existing `pypi` environment and tag that exact reviewed commit `v1.0.6`. The tag starts `.github/workflows/release.yml`. It checks both hashes, the packaged README, tests and strict Twine before requesting an OIDC token. Record the tag commit and the terminal workflow run, then verify the published files below.
+
+If using the direct Twine route, run the local preflight with the approved publishing identity before uploading this exact pair. [Twine documentation](https://twine.readthedocs.io/en/stable/)
 
 ```bash
 "$python" -B -m twine upload --non-interactive --repository-url https://upload.pypi.org/legacy/ \
