@@ -11,10 +11,12 @@ The candidate was built from `53ae29143a4c582af3cc4b62c269432a64c90e68`. The fiv
 
 ## Local preflight
 
-Run in the same shell immediately before an authorized rehearsal or release. Both filenames and digests are literal so substituting a different local manifest cannot change the candidate.
+Start in the reviewed 1.0.6 release checkout and run this in the same shell immediately before an authorized rehearsal or release. Both filenames and digests are literal so substituting a different local manifest cannot change the candidate.
 
 ```bash
 set -euo pipefail
+release_checkout="$(git rev-parse --show-toplevel)"
+test -f "$release_checkout/tests/check_published_release.py"
 lane=/home/counsel/weio-runs/grokbot-longhorizon/lanes/cli-pypi
 python="$lane/venv/bin/python"
 matrix="$lane/expanded-release-matrix"
@@ -52,11 +54,15 @@ index=https://pypi.org/simple/
 
 ## Download and smoke from the selected index
 
-After the chosen publication succeeds, verify that its version page lists both files. The download commands require the approved hashes and fetch the wheel and sdist separately. The smoke runner installs both from the download directory in fresh environments using the local wheelhouse for dependencies. Record filenames, digests, Python version, and the smoke results. [pip download](https://pip.pypa.io/en/stable/cli/pip_download/)
+After publication, check that the selected index lists exactly the qualified pair with the expected digests and a non-yanked status. The download commands require the approved hashes and fetch the wheel and sdist separately. The smoke runner installs both from the download directory in fresh environments using the local wheelhouse for dependencies. Record filenames, digests, Python version, and the smoke results. [pip download](https://pip.pypa.io/en/stable/cli/pip_download/)
 
 A loopback package index verified these download and smoke steps on Python 3.12. Pip rejected an altered wheel against the approved hash before installation. [Local rehearsal receipt](../evidence/m16-release-index-smoke.txt)
 
 ```bash
+metadata="${index%/simple/}/pypi/weio-ai/1.0.6/json"
+curl --fail --silent --show-error --max-time 15 "$metadata" |
+  "$python" -B "$release_checkout/tests/check_published_release.py"
+
 download="$(mktemp -d)"
 printf '%s\n' 'weio-ai==1.0.6 --hash=sha256:72ea57f12492ae9442beb87a28dc0be6ea739612726ba3367c6c22ae9280ce44 --hash=sha256:27385a83ec1a15e66b383dec436299d4d2f11f65689736e8ea0748a98b0880bc' > "$download/requirements.txt"
 "$python" -B -m pip --isolated --disable-pip-version-check download --no-cache-dir \
@@ -67,7 +73,7 @@ printf '%s\n' 'weio-ai==1.0.6 --hash=sha256:72ea57f12492ae9442beb87a28dc0be6ea73
   --dest "$download" -r "$download/requirements.txt"
 cp "$matrix/qualified-dist/SHA256SUMS" "$download/SHA256SUMS"
 (cd "$download" && sha256sum -c SHA256SUMS)
-"$python" -B "$lane/repo/tests/check_install_matrix.py" /usr/bin/python3.12 \
+"$python" -B "$release_checkout/tests/check_install_matrix.py" /usr/bin/python3.12 \
   "$download" "$matrix/wheelhouses/3.12"
 ```
 
