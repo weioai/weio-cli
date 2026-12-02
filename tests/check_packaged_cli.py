@@ -18,9 +18,15 @@ from check_release_payload import read_members, sdist_members, wheel_members
 CONTRACT_TESTS = ("test_cli_v1_wire.py", "test_v1_contract.py", "test_v1_http_transport.py")
 FIXTURES = ("conftest.py", "check_v1_readonly.py", "v1_contract_fixture.py", *CONTRACT_TESTS)
 RELEASE_VERSION = "1.0.6"
+_WORD_SEPARATOR = r"[\s\u2010-\u2015-]+"
 RETIRED_WORDING = re.compile(
-    rb"\b(?:closed[\s-]+beta|purchases?[\s-]+(?:are[\s-]+)?paused)\b", re.IGNORECASE,
+    rf"\b(?:closed{_WORD_SEPARATOR}beta|purchases?{_WORD_SEPARATOR}(?:are{_WORD_SEPARATOR})?paused)\b",
+    re.IGNORECASE,
 )
+
+
+def contains_retired_wording(data: bytes) -> bool:
+    return RETIRED_WORDING.search(data.decode("utf-8", errors="replace")) is not None
 
 
 def packaged_modules_match(wheel, sdist):
@@ -75,7 +81,7 @@ def packaged_release_match(wheel, sdist):
         if "Development Status :: 4 - Beta" in metadata.get_all("Classifier", []):
             raise ValueError("retired development status classifier")
         for member in archive.infolist():
-            if not member.is_dir() and RETIRED_WORDING.search(archive.read(member)):
+            if not member.is_dir() and contains_retired_wording(archive.read(member)):
                 raise ValueError(f"retired copy in wheel member {member.filename}")
         module = ast.parse(archive.read("weio_cli/__init__.py"))
         version_values = [
@@ -93,7 +99,7 @@ def packaged_release_match(wheel, sdist):
         for member in archive:
             if member.isfile():
                 with archive.extractfile(member) as source:
-                    if RETIRED_WORDING.search(source.read()):
+                    if contains_retired_wording(source.read()):
                         raise ValueError(f"retired copy in sdist member {member.name}")
     print(f"PASS clean release copy and version {RELEASE_VERSION} in both archives", flush=True)
 
@@ -125,7 +131,7 @@ def run_contract(wheel, sdist):
         for command in ([], ["login"], ["tui"]):
             help_text = subprocess.check_output([*python, installed / "bin/weio", *command, "--help"],
                                                 cwd=root, env=env)
-            if RETIRED_WORDING.search(help_text):
+            if contains_retired_wording(help_text):
                 raise ValueError("retired copy in rendered CLI help")
         print("PASS rendered CLI help uses current release copy", flush=True)
         subprocess.run([*python, "-m", "pytest", "-q", "-p", "no:cacheprovider", *CONTRACT_TESTS],

@@ -116,6 +116,8 @@ def test_rejects_package_metadata_drift_before_install(package_pair, monkeypatch
 @pytest.mark.parametrize("overrides,message", [
     ({"wheel_members": {"weio_cli/cli.py": b"Closed " b"beta"}}, "retired copy in wheel"),
     ({"source": {"docs/guide.md": b"Purchases are\n" b"paused"}}, "retired copy in sdist"),
+    ({"wheel_members": {"weio_cli/cli.py": "Closed\u2011beta".encode()}}, "retired copy in wheel"),
+    ({"source": {"docs/guide.md": "Purchases\u00a0are\u202fpaused".encode()}}, "retired copy in sdist"),
     ({"source": {"CHANGELOG.md": b"## 1.0.5\n\n## 1.0.6\n"}}, "expected changelog version"),
     ({"source": {"src/weio_cli/__init__.py": b"__version__ = '1.0.5'\n"}}, "expected module version"),
 ])
