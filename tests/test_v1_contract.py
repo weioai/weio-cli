@@ -76,6 +76,40 @@ def test_malformed_contract_reply_fails_without_replay(mock_gateway, method, rep
     assert len(requests) == 1
 
 
+@pytest.mark.parametrize("native", [False, True])
+def test_coder_rejects_invalid_json_encoding_without_a_traceback(mock_gateway, tmp_path, capsys, native):
+    def respond(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"tool_calling": native})
+        return httpx.Response(
+            200, headers={"Content-Type": "application/json"},
+            content=b'{"choices":[{"message":{"content":"private fixture response \xff"}}]}',
+        )
+
+    requests = mock_gateway(respond)
+    command = ["code", "Inspect the fixture", "--dir", str(tmp_path), "--base", DEFAULT_BASE,
+               "--key", "fixture-key"]
+    assert cli.main(command) == 1
+    output = capsys.readouterr()
+    assert "Unexpected response shape." in output.out
+    assert "private fixture response" not in output.out + output.err
+    assert [(request.method, request.url.path) for request in requests] == [
+        ("GET", "/v1"), ("POST", "/v1/chat/completions"),
+    ]
+
+
+def test_invalid_capability_encoding_caches_fence_fallback(mock_gateway):
+    requests = mock_gateway(lambda _: httpx.Response(
+        200, headers={"Content-Type": "application/json"},
+        content=b'{"tool_calling":true,"extra":"\xff"}',
+    ))
+    client = WeioClient("fixture-key", DEFAULT_BASE)
+    assert client.probe_tool_calling() is False
+    assert client.probe_tool_calling() is False
+    request, = requests
+    assert (request.method, request.url.path) == ("GET", "/v1")
+
+
 @pytest.mark.parametrize("line_ending", ["\n", "\r\n", "\r"])
 @pytest.mark.parametrize("terminal", [
     "data: [DONE]\n\n",

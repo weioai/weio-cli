@@ -143,7 +143,7 @@ class WeioClient:
             r = httpx.get(self.base, headers=self._headers(), timeout=10.0)
             doc = r.json()
             self._tool_calling_supported = r.status_code == 200 and isinstance(doc, dict) and doc.get("tool_calling") is True
-        except (httpx.HTTPError, json.JSONDecodeError, TypeError, AttributeError):
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
             self._tool_calling_supported = False
         return self._tool_calling_supported
 
@@ -194,7 +194,7 @@ class WeioClient:
                     seen.add(ident)
             if content is None and not calls:
                 raise WeioError("Gateway returned an empty assistant response.")
-        except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError) as e:
+        except (KeyError, IndexError, TypeError, AttributeError, ValueError) as e:
             raise WeioError("Unexpected response shape.") from e
         return {
             "content": message.get("content"),
