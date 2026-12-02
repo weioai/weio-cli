@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 from . import __version__, settings as settings_mod, themes
-from .agent import Agent, Callbacks, WRITE_TOOLS
+from .agent import Agent, Callbacks, TaskFailure, WRITE_TOOLS
 from .client import WeioClient
 from .tools import ToolResult
 
@@ -463,4 +463,4 @@ def run_once(client: WeioClient, root: Path, task: str, *, approval: str | None 
     agent = Agent(client, root, st, tui._make_callbacks())
     print(_c(f"  ▟ weio {__version__}", BRAND) + _c(f"  ·  {root}", DIM))
     result = agent.run_task(task)
-    return 1 if not isinstance(result, str) or result == "step-limit" or result.startswith("error:") else 0
+    return 1 if isinstance(result, TaskFailure) or not isinstance(result, str) else 0

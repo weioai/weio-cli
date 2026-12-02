@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from weio_cli import __version__, cli, config
+from weio_cli import __version__, cli, config, settings
 
 
 def usage_payload():
@@ -308,3 +308,54 @@ def test_usage_renders_reported_limits_without_inventing_a_percentage(
     assert output.out.count("█") + output.out.count("░") == bar_width
     assert output.err == ""
     assert len(requests) == 1
+
+
+@pytest.mark.parametrize("native", [False, True])
+@pytest.mark.parametrize("summary,status,exit_code,reported", [
+    ("error: example from the log", 200, 0, "error: example from the log"),
+    ("step-limit", 200, 0, "step-limit"),
+    (None, 200, 1, "Reached the step limit"),
+    (None, 503, 1, "Check the request outcome before retrying"),
+])
+def test_coder_exit_code_uses_local_run_outcome(
+    mock_gateway, tmp_path, capsys, native, summary, status, exit_code, reported
+):
+    root = tmp_path / "project"
+    root.mkdir()
+    assert settings.set_value("max_steps", "1")[0]
+    assert settings.set_value("model", "pro")[0]
+
+    def respond(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"tool_calling": native})
+        if status != 200:
+            return httpx.Response(status, json={"error": {"message": "private fixture detail"}})
+        if summary is None:
+            message = {"content": "Another step is needed."}
+        elif native:
+            message = {"content": None, "tool_calls": [{
+                "type": "function", "id": "finish-fixture", "function": {
+                    "name": "finish", "arguments": json.dumps({"summary": summary}),
+                },
+            }]}
+        else:
+            action = json.dumps({"tool": "finish", "args": {"summary": summary}})
+            message = {"content": f"```action\n{action}\n```"}
+        return httpx.Response(200, json={"choices": [{"message": message}]})
+
+    requests = mock_gateway(respond)
+    command = ["code", "Review this synthetic log", "--dir", str(root), "--model", "low",
+               "--base", "https://qa.example.test/v1", "--key", "coder-key-fixture"]
+    assert cli.main(command) == exit_code
+    output = capsys.readouterr()
+    assert reported in output.out + output.err
+    assert "private fixture detail" not in output.out + output.err
+    assert "coder-key-fixture" not in output.out + output.err
+    assert list(root.iterdir()) == []
+    assert [(request.method, request.url.path) for request in requests] == [
+        ("GET", "/v1"), ("POST", "/v1/chat/completions"),
+    ]
+    assert all(request.headers["authorization"] == "Bearer coder-key-fixture" for request in requests)
+    payload = json.loads(requests[1].content)
+    assert payload["model"] == "low"
+    assert ("tools" in payload) is native

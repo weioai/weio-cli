@@ -268,6 +268,10 @@ def strip_actions(text: str) -> str:
     return out.strip()
 
 
+class TaskFailure(str):
+    """A local task failure that retains its text for existing callers."""
+
+
 class Agent:
     def __init__(self, client: WeioClient, root: Path, settings: dict, cb: Callbacks):
         self.client = client
@@ -462,7 +466,7 @@ class Agent:
                 response = self._complete()
             except WeioError as e:
                 self.cb.on_text(f"[error] {e}")
-                return f"error: {e}"
+                return TaskFailure(f"error: {e}")
 
             narration = strip_actions(response)
             if narration:
@@ -511,7 +515,7 @@ class Agent:
             self.messages.append({"role": "user", "content": "OBSERVATIONS:\n" + "\n\n".join(observations)})
 
         self.cb.on_finish("Reached the step limit before finishing. Re-run to continue.")
-        return "step-limit"
+        return TaskFailure("step-limit")
 
     def _run_task_native(self, task: str) -> str:
         """Native tool-calling loop: the model returns real `tool_calls` instead of
@@ -528,7 +532,7 @@ class Agent:
                 response = self._complete_native()
             except WeioError as e:
                 self.cb.on_text(f"[error] {e}")
-                return f"error: {e}"
+                return TaskFailure(f"error: {e}")
 
             content = response.get("content") or ""
             if content:
@@ -595,4 +599,4 @@ class Agent:
                 return finished
 
         self.cb.on_finish("Reached the step limit before finishing. Re-run to continue.")
-        return "step-limit"
+        return TaskFailure("step-limit")
