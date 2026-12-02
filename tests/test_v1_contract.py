@@ -98,6 +98,36 @@ def test_coder_rejects_invalid_json_encoding_without_a_traceback(mock_gateway, t
     ]
 
 
+@pytest.mark.parametrize("finish_reason,message_fields,error", [
+    ("tool_calls", {}, "Gateway ended the tool turn without any tool calls."),
+    ("function_call", {}, "Gateway returned an unsupported legacy function call."),
+    ("stop", {"function_call": {"name": "private_fixture_function"}},
+     "Gateway returned an unsupported legacy function call."),
+], ids=["missing-tool-payload", "legacy-finish", "legacy-message"])
+def test_coder_rejects_incomplete_native_tool_turn(
+    mock_gateway, tmp_path, capsys, finish_reason, message_fields, error,
+):
+    def respond(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"tool_calling": True})
+        return httpx.Response(200, json={"choices": [{
+            "message": {"role": "assistant", "content": "partial fixture narration", **message_fields},
+            "finish_reason": finish_reason,
+        }]})
+
+    requests = mock_gateway(respond)
+    command = ["code", "Inspect the fixture", "--dir", str(tmp_path), "--base", DEFAULT_BASE,
+               "--key", "fixture-key"]
+    result = cli.main(command)
+    paths = [(request.method, request.url.path) for request in requests]
+    assert (result, paths) == (1, [("GET", "/v1"), ("POST", "/v1/chat/completions")])
+    output = capsys.readouterr()
+    assert error in output.out
+    assert all(text not in output.out + output.err for text in (
+        "partial fixture narration", "private_fixture_function", "fixture-key",
+    ))
+
+
 def test_invalid_capability_encoding_caches_fence_fallback(mock_gateway):
     requests = mock_gateway(lambda _: httpx.Response(
         200, headers={"Content-Type": "application/json"},

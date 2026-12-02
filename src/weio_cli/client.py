@@ -194,11 +194,16 @@ class WeioClient:
             if not isinstance(data, dict) or "error" in data:
                 raise WeioError("Gateway returned an error response.")
             self._record_usage(data)
-            message = data["choices"][0]["message"]
-            finish_reason = data["choices"][0].get("finish_reason") or "stop"
+            choice = data["choices"][0]
+            message = choice["message"]
+            finish_reason = choice.get("finish_reason") or "stop"
             if not isinstance(message, dict):
                 raise WeioError("Unexpected response shape.")
             content, calls = message.get("content"), message.get("tool_calls")
+            if finish_reason == "function_call" or message.get("function_call"):
+                raise WeioError("Gateway returned an unsupported legacy function call.")
+            if finish_reason == "tool_calls" and calls is None:
+                raise WeioError("Gateway ended the tool turn without any tool calls.")
             if content is not None and not isinstance(content, str):
                 raise WeioError("Unexpected response shape.")
             if calls is not None:
