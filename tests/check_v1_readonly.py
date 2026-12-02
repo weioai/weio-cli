@@ -104,7 +104,9 @@ def probe(client, base, key):
 def probe_public_discovery(client, *, expect_protected=False):
     try:
         request = httpx.Request("GET", PUBLIC_DISCOVERY)
-        response = client.send(request, auth=None, follow_redirects=False)
+        response = client.send(request, auth=None, follow_redirects=False, stream=expect_protected)
+        if expect_protected:
+            response.close()
     except httpx.HTTPError:
         print("FAIL public GET /v1 transport")
         return 1

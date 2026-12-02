@@ -138,18 +138,33 @@ def test_doctor_explains_unauthenticated_r10_response(monkeypatch, capsys, statu
     assert "authorization" not in request.headers
 
 
-@pytest.mark.parametrize("status,expected", [(200, 1), (401, 0), (429, 0)])
-def test_r10_public_probe_checks_one_unauthenticated_request(monkeypatch, capsys, status, expected):
+@pytest.mark.parametrize("status,expected", [(200, 1), (302, 1), (401, 0), (429, 0), (503, 1)])
+def test_r10_public_probe_checks_one_unauthenticated_status(monkeypatch, capsys, status, expected):
     requests = []
+    closed = []
+
+    class StatusOnlyBody(httpx.SyncByteStream):
+        def __iter__(self):
+            pytest.fail("The discovery status check attempted to read a response body")
+
+        def close(self):
+            closed.append(True)
 
     def respond(request):
         requests.append(request)
-        return refusal(status)
+        return httpx.Response(status, stream=StatusOnlyBody(),
+                              headers={"Location": "https://elsewhere.example.test/v1"})
 
-    client = httpx.Client(transport=httpx.MockTransport(respond))
+    client = httpx.Client(
+        transport=httpx.MockTransport(respond), auth=("ignored", "ignored"),
+        headers={"Cookie": "session=ignored"}, follow_redirects=True,
+    )
     monkeypatch.setattr(httpx, "Client", lambda **_: client)
     assert check_v1_readonly.main(["--r10-discovery"]) == expected
     request, = requests
     assert (request.method, str(request.url), request.content) == ("GET", check_v1_readonly.PUBLIC_DISCOVERY, b"")
     assert "authorization" not in request.headers and "cookie" not in request.headers
-    assert str(status) in capsys.readouterr().out
+    assert closed == [True]
+    output = capsys.readouterr().out
+    assert output.startswith("PASS" if expected == 0 else "FAIL")
+    assert f"anonymous GET /v1 HTTP {status}" in output
