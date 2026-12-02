@@ -291,11 +291,13 @@ class WeioClient:
             raise _chat_transport_error(e) from e
 
     def models(self) -> list[dict]:
-        """Fetch public model descriptions from the server-owned registry."""
+        """Fetch model descriptions from the authenticated server registry."""
         try:
             r = httpx.get(f"{self.base}/models", headers=self._headers(), timeout=15.0)
         except httpx.HTTPError as e:
             raise WeioError("Network error talking to the gateway.") from e
+        if r.status_code == 401:
+            raise WeioAuthError("Authentication refused (401). Check your API key.")
         if r.status_code != 200:
             raise WeioError(f"Gateway error {r.status_code}.")
         try:

@@ -14,6 +14,7 @@ import httpx
 import pytest
 
 from weio_cli import cli, config, device_login
+from v1_contract_fixture import FIXTURE_BEARER, read_response
 
 
 pytestmark = pytest.mark.skipif(not hasattr(socketserver, "UnixStreamServer"), reason="Unix sockets are unavailable")
@@ -152,6 +153,39 @@ def test_cli_read_endpoints_accept_only_the_allowed_bearer(
     assert (expected_output in output.out) is (observed_status == 200)
     assert key not in output.out + output.err
     assert "private fixture refusal" not in output.out + output.err
+
+
+@pytest.mark.parametrize("protected_root,discovery_status", [(False, 200), (True, 401)])
+def test_anonymous_v1_contract_and_cli_401(monkeypatch, capsys, protected_root, discovery_status):
+    def respond(method, path, authorization, body):
+        assert method == "GET" and not body
+        status, payload = read_response(path, authorization, protected_root=protected_root)
+        return httpx.Response(status, json=payload)
+
+    with http_gateway(monkeypatch, respond) as requests:
+        assert httpx.get(BASE).status_code == discovery_status
+        assert httpx.get(BASE + "/models").status_code == 401
+        assert cli.main(["models", "--base", BASE]) == 1
+        assert "No API key. Run `weio login`" in capsys.readouterr().err
+        assert len(requests) == 2
+
+        refused = "refused-fixture"
+        assert cli.main(["models", "--base", BASE, "--key", refused]) == 1
+        output = capsys.readouterr()
+        assert output.out == ""
+        assert "Authentication refused (401). Check your API key." in output.err
+        assert "Fixture gateway refused the bearer" not in output.err + output.out
+        assert refused not in output.err + output.out
+
+        assert cli.main(["models", "--base", BASE, "--key", FIXTURE_BEARER]) == 0
+        assert capsys.readouterr().out == "auto\n"
+
+    assert requests == [
+        ("GET", "/v1", None, b""),
+        ("GET", "/v1/models", None, b""),
+        ("GET", "/v1/models", f"Bearer {refused}", b""),
+        ("GET", "/v1/models", f"Bearer {FIXTURE_BEARER}", b""),
+    ]
 
 
 @pytest.mark.parametrize("models_status,usage_status,approval_delay", [

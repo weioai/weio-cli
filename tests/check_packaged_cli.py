@@ -16,7 +16,7 @@ from check_release_payload import read_members, sdist_members, wheel_members
 
 
 CONTRACT_TESTS = ("test_cli_v1_wire.py", "test_v1_contract.py", "test_v1_http_transport.py")
-FIXTURES = ("conftest.py", "check_v1_readonly.py", *CONTRACT_TESTS)
+FIXTURES = ("conftest.py", "check_v1_readonly.py", "v1_contract_fixture.py", *CONTRACT_TESTS)
 RELEASE_VERSION = "1.0.6"
 RETIRED_WORDING = re.compile(
     rb"\b(?:closed[\s-]+beta|purchases?[\s-]+(?:are[\s-]+)?paused)\b", re.IGNORECASE,
