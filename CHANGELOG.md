@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.11
+
+- Stop Coder on a 401 or 429 discovery response even if the gateway's
+  response body cannot be read.
+- Check the protected discovery status without reading the response body
+  in the read-only test harness.
+
 ## 1.0.10
 
 - Distinguish gateway request throttling from exhausted usage quota. Keep valid

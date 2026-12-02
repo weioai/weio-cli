@@ -178,6 +178,11 @@ Using a different OpenAI-compatible endpoint (e.g. a gateway on your LAN)? Point
 Requests count against your Weio account's monthly compute allowance.
 
 
+## Release 1.0.11
+
+Coder stops when gateway discovery returns HTTP 401 or 429, even if the
+response body cannot be read.
+
 ## Release 1.0.10
 
 The CLI distinguishes request rate limits from usage quota when the gateway
