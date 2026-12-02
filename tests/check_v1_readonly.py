@@ -1,4 +1,4 @@
-"""Optional read-only checks of public v1 discovery or an isolated QA gateway."""
+"""Optional read-only checks of public v1 routes or an isolated QA gateway."""
 
 import argparse
 import os
@@ -8,6 +8,7 @@ import httpx
 
 PUBLIC_DISCOVERY = "https://api.weio.ai/v1"
 PRODUCTION_HOSTS = {"weio.ai", "www.weio.ai", "app.weio.ai", "api.weio.ai"}
+PROTECTED_READS = ("models", "usage")
 
 
 def qa_base(value):
@@ -27,10 +28,9 @@ def qa_base(value):
     raise ValueError("Set WEIO_QA_BASE_URL to an isolated HTTPS QA gateway ending in /v1.")
 
 
-def probe(client, base, key):
-    routes = ("models", "usage")
+def probe_anonymous_reads(client, base):
     # Explicit requests omit client headers and cookies, including cookies set by QA.
-    for route in routes:
+    for route in PROTECTED_READS:
         try:
             request = httpx.Request("GET", f"{base}/{route}")
             response = client.send(request, auth=None, follow_redirects=False, stream=True)
@@ -42,8 +42,13 @@ def probe(client, base, key):
             print(f"FAIL anonymous GET /v1/{route} HTTP {response.status_code}, expected 401")
             return 1
         print(f"PASS anonymous GET /v1/{route} HTTP 401")
+    return 0
 
-    for route in routes:
+
+def probe(client, base, key):
+    if probe_anonymous_reads(client, base):
+        return 1
+    for route in PROTECTED_READS:
         try:
             request = httpx.Request("GET", f"{base}/{route}", headers={"Authorization": f"Bearer {key}"})
             response = client.send(request, auth=None, follow_redirects=False)
@@ -97,14 +102,18 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--public-discovery", action="store_true",
                       help="Check the public GET /v1 capability without credentials.")
+    mode.add_argument("--public-auth-check", action="store_true",
+                      help="Check that public GET /v1/models and /v1/usage refuse anonymous requests.")
     mode.add_argument("--live-readonly", action="store_true",
                       help="Use WEIO_QA_API_KEY and WEIO_QA_BASE_URL for GET models and usage.")
     args = parser.parse_args(argv)
-    if args.public_discovery:
+    if args.public_discovery or args.public_auth_check:
         with httpx.Client(timeout=10.0, follow_redirects=False, trust_env=False) as client:
-            return probe_public_discovery(client)
+            if args.public_discovery:
+                return probe_public_discovery(client)
+            return probe_anonymous_reads(client, PUBLIC_DISCOVERY)
     if not args.live_readonly:
-        print("SKIP live check. Use --public-discovery or --live-readonly with an isolated QA gateway.")
+        print("SKIP live check. See --help for the read-only probes.")
         return 0
     key = os.environ.get("WEIO_QA_API_KEY", "").strip()
     if not key:
