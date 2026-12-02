@@ -12,7 +12,8 @@ from tempfile import TemporaryDirectory
 from check_release_payload import read_members, sdist_members, wheel_members
 
 
-FIXTURES = ("conftest.py", "check_v1_readonly.py", "test_cli_v1_wire.py", "test_v1_contract.py")
+CONTRACT_TESTS = ("test_cli_v1_wire.py", "test_v1_contract.py", "test_v1_http_transport.py")
+FIXTURES = ("conftest.py", "check_v1_readonly.py", *CONTRACT_TESTS)
 
 
 def packaged_modules_match(wheel, sdist):
@@ -57,8 +58,8 @@ def run_contract(wheel, sdist):
                         "assert distribution('weio-ai').version == weio_cli.__version__",
                         installed], cwd=root, env=env, check=True)
         subprocess.run([*python, installed / "bin/weio", "--version"], cwd=root, env=env, check=True)
-        subprocess.run([*python, "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                        "test_cli_v1_wire.py", "test_v1_contract.py"], cwd=root, env=env, check=True)
+        subprocess.run([*python, "-m", "pytest", "-q", "-p", "no:cacheprovider", *CONTRACT_TESTS],
+                       cwd=root, env=env, check=True)
 
 
 def main(argv=None):
