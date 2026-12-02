@@ -66,6 +66,52 @@ def test_missing_credential_makes_no_request(mock_gateway, capsys):
     assert requests == []
 
 
+@pytest.mark.parametrize("base", [
+    "https://qa.example.test:private-fixture/v1",
+    "https://qa.example.test:65536/v1",
+    "https:///v1",
+    "ftp://qa.example.test/v1",
+    "https://user:private-fixture@qa.example.test/v1",
+    "https://qa.example.test/v1?token=private-fixture",
+    "https://qa.example.test/v1#private-fixture",
+])
+def test_invalid_gateway_base_fails_before_any_request(mock_gateway, capsys, base):
+    requests = mock_gateway(lambda _: pytest.fail("an invalid base reached the transport"))
+    assert cli.main(["ping", "--base", base, "--key", "base-key-fixture"]) == 2
+    output = capsys.readouterr()
+    assert "Invalid gateway base" in output.err
+    assert "private-fixture" not in output.out + output.err
+    assert "base-key-fixture" not in output.out + output.err
+    assert requests == []
+
+
+@pytest.mark.parametrize("mode", [(), ("--loopback",), ("--no-browser",), ("--api-key", "candidate-fixture")])
+def test_invalid_login_base_preserves_saved_credentials(mock_gateway, monkeypatch, capsys, mode):
+    path = config.save(key="incumbent-fixture", source="api_key")
+    before = path.read_bytes()
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("an invalid gateway reached sign-in or transport")
+
+    monkeypatch.setattr("weio_cli.device_login.device_login", unexpected)
+    monkeypatch.setattr("weio_cli.browser_login.browser_login", unexpected)
+    monkeypatch.setattr(cli, "_read_login_key", unexpected)
+    requests = mock_gateway(unexpected)
+    assert cli.main(["login", "--base", "https://qa.example.test:bad/v1", *mode]) == 2
+    assert "Invalid gateway base" in capsys.readouterr().err
+    assert path.read_bytes() == before
+    assert requests == []
+
+
+def test_custom_gateway_retains_prefix_and_port(mock_gateway, capsys):
+    requests = mock_gateway(lambda _: httpx.Response(200, json=usage_payload()))
+    base = "http://[::1]:8123/gateway/v1/"
+    assert cli.main(["whoami", "--base", base, "--key", "base-key-fixture"]) == 0
+    request, = requests
+    assert (request.method, str(request.url)) == ("GET", base + "usage")
+    assert "qa-fixture@example.test" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize(
     "reply,expected",
     [

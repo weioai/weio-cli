@@ -21,7 +21,7 @@ import warnings
 from pathlib import Path
 
 from . import __version__, config, themes
-from .client import WeioClient, WeioError, WeioAuthError
+from .client import WeioClient, WeioError, WeioAuthError, validate_gateway_base
 
 
 def _make_client(args) -> WeioClient:
@@ -92,7 +92,11 @@ def _read_login_key() -> str:
 def cmd_login(args) -> int:
     cli_key = getattr(args, "key", None) or getattr(args, "api_key", None)
     cli_base = getattr(args, "base", None)
-    base = config.resolve_base(cli_base)
+    try:
+        base = validate_gateway_base(config.resolve_base(cli_base))
+    except WeioError as e:
+        print(_c(str(e), "error"), file=sys.stderr)
+        return 2
     no_browser = getattr(args, "no_browser", False)
     use_device = getattr(args, "device", False)
     use_loopback = getattr(args, "loopback", False)

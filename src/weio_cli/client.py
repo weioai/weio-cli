@@ -46,12 +46,26 @@ def _chat_transport_error(cause: httpx.HTTPError) -> WeioError:
     return WeioError(message)
 
 
+def validate_gateway_base(base: str) -> str:
+    message = "Invalid gateway base. Use an absolute HTTP(S) URL without credentials, a query, or a fragment."
+    if not isinstance(base, str):
+        raise WeioError(message)
+    try:
+        url = httpx.URL(base)
+    except (httpx.InvalidURL, ValueError):
+        raise WeioError(message) from None
+    if (url.scheme not in ("http", "https") or not url.raw_host or url.userinfo
+            or (url.port is not None and not 0 < url.port <= 65535) or "?" in base or "#" in base):
+        raise WeioError(message)
+    return base.rstrip("/")
+
+
 class WeioClient:
     def __init__(self, api_key: str, base: str, *, model: str = "auto", timeout: float = 180.0):
         if not api_key:
             raise WeioError("No API key. Run `weio login` or pass --key / set WEIO_API_KEY.")
         self.api_key = api_key
-        self.base = base.rstrip("/")
+        self.base = validate_gateway_base(base)
         self.model = model
         self.timeout = timeout
         # CLI-V2: per-session token tally so the agent can print an honest cost line.
