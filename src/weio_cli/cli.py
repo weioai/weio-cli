@@ -22,7 +22,7 @@ import warnings
 from pathlib import Path
 
 from . import __version__, config, themes
-from .client import WeioClient, WeioError, WeioAuthError, validate_gateway_base
+from .client import WeioClient, WeioError, WeioRequestRefused, validate_gateway_base
 
 
 def _make_client(args) -> WeioClient:
@@ -159,20 +159,18 @@ def cmd_login(args) -> int:
     # working credential.
     try:
         probe = WeioClient(key, base)
-        ok = probe.ping()
+        probe.models()
+    except WeioRequestRefused as error:
+        return _login_verification_failure(f"{error} Existing saved credentials were not changed.", source)
     except WeioError:
-        ok = False
-    if not ok:
         return _login_verification_failure(
             "Sign-in could not be verified. Existing saved credentials were not changed. "
             "Check the key and gateway, then try again.", source,
         )
     try:
         identity = probe.whoami()
-    except WeioAuthError:
-        return _login_verification_failure(
-            "Account authentication was refused. Existing saved credentials were not changed.", source,
-        )
+    except WeioRequestRefused as error:
+        return _login_verification_failure(f"{error} Existing saved credentials were not changed.", source)
     except WeioError:
         # Login requires both account endpoints to agree. Usage metadata may be
         # optional later, but unavailable identity cannot replace a saved login.
@@ -251,10 +249,14 @@ def cmd_ping(args) -> int:
     except WeioError as e:
         print(_c(str(e), "error"), file=sys.stderr)
         return 2
-    ok = client.ping()
     print(f"base: {client.base}")
-    print("status:", _c("reachable, key valid", "success") if ok else _c("unreachable or invalid key", "error"))
-    return 0 if ok else 1
+    try:
+        client.models()
+    except WeioError as error:
+        print(_c(str(error), "error"), file=sys.stderr)
+        return 1
+    print("status:", _c("reachable, key valid", "success"))
+    return 0
 
 
 def cmd_doctor(args) -> int:
@@ -313,6 +315,9 @@ def cmd_chat(args) -> int:
                 print(_ledger_text(client, all_entries=False))
             except WeioError as e:
                 print(_c(str(e), "error"), file=sys.stderr)
+                chat_status = 1
+            else:
+                chat_status = 0
             continue
         history.append({"role": "user", "content": q})
         sys.stdout.write(_c("weio> ", "success"))
@@ -432,7 +437,11 @@ def cmd_usage(args) -> int:
 
 def cmd_update(args) -> int:
     from . import updater
-    latest = updater.check_for_update(force=True)
+    try:
+        latest = updater.check_for_update(force=True, report_refusal=True)
+    except WeioRequestRefused as error:
+        print(_c(str(error), "error"), file=sys.stderr)
+        return 1
     if not latest:
         print(_c(f"weio-ai {__version__} is up to date.", "success"))
         return 0
@@ -517,7 +526,11 @@ def cmd_agent(args) -> int:
     if getattr(args, "local", False):
         # Local runner: adopt the agent's persona and drive the on-machine coding agent
         # (file/shell tools) against the task. Persona + task are handed to the coding loop.
-        agent = client.get_agent(name)
+        try:
+            agent = client.get_agent(name)
+        except WeioError as error:
+            print(_c(str(error), "error"), file=sys.stderr)
+            return 1
         if not agent:
             print(_c(f"No agent named or with id '{name}'.", "error"), file=sys.stderr)
             return 1

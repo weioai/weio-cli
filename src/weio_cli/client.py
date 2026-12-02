@@ -4,7 +4,7 @@ from __future__ import annotations
 import errno
 import json
 import socket
-from datetime import timezone
+from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode
 from typing import Iterator, Optional
@@ -21,35 +21,68 @@ class WeioError(RuntimeError):
     pass
 
 
-class WeioAuthError(WeioError):
-    """Explicit authentication/authorization refusal by an account endpoint."""
-    pass
+class WeioRequestRefused(WeioError):
+    """A gateway or service explicitly refused authentication or rate-limited the request."""
+
+
+class WeioAuthError(WeioRequestRefused):
+    """Explicit authentication/authorization refusal."""
+
+
+class WeioRateLimitError(WeioRequestRefused):
+    """The service rate limit or usage quota refused the request."""
+
+
+_API_KEY_REFUSED = (
+    "Authentication failed (401). Check your API key. The key may be missing, invalid, or revoked. "
+    "Run `weio login` or supply a valid key."
+)
 
 
 _CHAT_HTTP_ERRORS = {
-    401: "Authentication failed (401). Check your API key.",
     402: "The gateway requires payment or available credits (402). Check your account.",
     403: "Access refused (403). Check your key scope and account access.",
     404: "Model or completion route unavailable (404). Check the model ID with `weio models` and verify the gateway URL.",
-    429: "Gateway rate limit or usage quota reached (429). Check your account usage and gateway limits.",
     503: "Gateway unavailable (503). Check the request outcome before retrying.",
 }
 
 
-def _retry_after_hint(value: str) -> str:
+def parse_retry_after(value: str) -> int | datetime | None:
     value = value.strip()
     if len(value) <= 10 and value.isascii() and value.isdecimal():
-        return f" Gateway Retry-After: {int(value)} seconds."
+        return int(value)
     try:
         retry_at = parsedate_to_datetime(value)
-        if retry_at.tzinfo is not None:
-            retry_at = retry_at.astimezone(timezone.utc)
+        if retry_at.tzinfo is None:
+            return retry_at.replace(tzinfo=timezone.utc)
+        return retry_at.astimezone(timezone.utc)
     except (TypeError, ValueError, OverflowError):
-        return ""
-    return f" Gateway Retry-After: {retry_at:%Y-%m-%d %H:%M:%S} UTC."
+        return None
+
+
+def _retry_after_hint(value: str, service: str) -> str:
+    retry_after = parse_retry_after(value)
+    if isinstance(retry_after, int):
+        return f" {service} Retry-After: {retry_after} seconds."
+    if retry_after is not None:
+        return f" {service} Retry-After: {retry_after:%Y-%m-%d %H:%M:%S} UTC."
+    return ""
+
+
+def check_request_refusal(response: httpx.Response, *, service: str = "Gateway",
+                          auth_message: str = _API_KEY_REFUSED) -> None:
+    if response.status_code == 401:
+        raise WeioAuthError(auth_message)
+    if response.status_code == 429:
+        if service == "Gateway":
+            message = "Gateway rate limit or usage quota reached (429). Check your account usage and gateway limits."
+        else:
+            message = f"{service} rate limit reached (429). Wait before trying again."
+        raise WeioRateLimitError(message + _retry_after_hint(response.headers.get("Retry-After", ""), service))
 
 
 def _check_chat_status(response: httpx.Response) -> None:
+    check_request_refusal(response)
     status = response.status_code
     if status >= 400:
         message = _CHAT_HTTP_ERRORS.get(status)
@@ -57,8 +90,6 @@ def _check_chat_status(response: httpx.Response) -> None:
             message = f"Gateway error {status}."
             if 500 <= status < 600:
                 message = f"Gateway error ({status}). Check the request outcome before retrying."
-        if status == 429:
-            message += _retry_after_hint(response.headers.get("Retry-After", ""))
         raise WeioError(message)
     if status != 200:
         raise WeioError(f"Unexpected completion status ({status}). Check the request outcome before retrying.")
@@ -193,11 +224,12 @@ class WeioClient:
         base, which is also the `/v1` info route). Cached on this client instance --
         callers can call this every step for free after the first. Any failure (older
         gateway with no `tool_calling` field, network error, non-200) resolves to
-        False so the agent always falls back to the fence-based path."""
+        False for older gateways. Authentication and rate-limit refusals stop the task."""
         if self._tool_calling_supported is not None:
             return self._tool_calling_supported
         try:
             r = httpx.get(self.base, headers=self._headers(), timeout=10.0)
+            check_request_refusal(r)
             doc = r.json()
             self._tool_calling_supported = r.status_code == 200 and isinstance(doc, dict) and doc.get("tool_calling") is True
         except (httpx.HTTPError, ValueError, TypeError, AttributeError):
@@ -342,8 +374,7 @@ class WeioClient:
             r = httpx.get(f"{self.base}/models", headers=self._headers(), timeout=15.0)
         except httpx.HTTPError as e:
             raise WeioError("Network error talking to the gateway.") from e
-        if r.status_code == 401:
-            raise WeioAuthError("Authentication refused (401). Check your API key.")
+        check_request_refusal(r)
         if r.status_code != 200:
             raise WeioError(f"Gateway error {r.status_code}.")
         try:
@@ -375,7 +406,8 @@ class WeioClient:
             r = httpx.get(f"{self.base}/usage", headers=self._headers(), timeout=15.0)
         except httpx.HTTPError as e:
             raise WeioError("Network error talking to the gateway.") from e
-        if r.status_code in (401, 403):
+        check_request_refusal(r)
+        if r.status_code == 403:
             raise WeioAuthError(f"Authentication refused ({r.status_code}). Check your API key.")
         if r.status_code != 200:
             raise WeioError(f"Gateway error {r.status_code}.")
@@ -414,8 +446,7 @@ class WeioClient:
             r = httpx.get(url, headers=self._headers(), timeout=20.0)
         except httpx.HTTPError as e:
             raise WeioError("Network error talking to the gateway.") from e
-        if r.status_code == 401:
-            raise WeioError("Authentication failed (401). Check your API key.")
+        check_request_refusal(r)
         if r.status_code >= 400:
             raise WeioError(f"Gateway error {r.status_code}.")
         try:
@@ -432,8 +463,7 @@ class WeioClient:
             r = httpx.get(self._public_url("ledger/rollup"), headers=self._headers(), timeout=20.0)
         except httpx.HTTPError as e:
             raise WeioError("Network error talking to the gateway.") from e
-        if r.status_code == 401:
-            raise WeioError("Authentication failed (401). Check your API key.")
+        check_request_refusal(r)
         if r.status_code >= 400:
             raise WeioError(f"Gateway error {r.status_code}.")
         try:
@@ -458,8 +488,7 @@ class WeioClient:
             r = httpx.get(f"{self.base}/agents", headers=self._headers(), timeout=20.0)
         except httpx.HTTPError as e:
             raise WeioError("Network error talking to the gateway.") from e
-        if r.status_code == 401:
-            raise WeioError("Authentication failed (401). Check your API key.")
+        check_request_refusal(r)
         if r.status_code >= 400:
             raise WeioError(f"Gateway error {r.status_code}.")
         try:
@@ -481,8 +510,7 @@ class WeioClient:
                            json={"input": input_text}, timeout=self.timeout)
         except httpx.HTTPError as e:
             raise WeioError("Network error talking to the gateway.") from e
-        if r.status_code == 401:
-            raise WeioError("Authentication failed (401). Check your API key.")
+        check_request_refusal(r)
         if r.status_code == 404:
             raise WeioError(f"Agent '{name_or_id}' was not found, or hosted agent runs are unavailable (404).")
         if r.status_code >= 400:

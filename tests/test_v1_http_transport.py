@@ -298,7 +298,7 @@ def test_anonymous_v1_contract_and_cli_401(monkeypatch, capsys, protected_root, 
         assert cli.main(["models", "--base", BASE, "--key", refused]) == 1
         output = capsys.readouterr()
         assert output.out == ""
-        assert "Authentication refused (401). Check your API key." in output.err
+        assert "Authentication failed (401). Check your API key." in output.err
         assert "Fixture gateway refused the bearer" not in output.err + output.out
         assert refused not in output.err + output.out
 

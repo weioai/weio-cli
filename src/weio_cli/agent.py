@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from . import tools
-from .client import WeioClient, WeioError
+from .client import WeioClient, WeioError, WeioRequestRefused
 from .tools import ToolResult
 
 _FENCE_RE = re.compile(r"```(?:action|json)?\s*\n(.*?)```", re.DOTALL)
@@ -280,12 +280,13 @@ class Agent:
         self.settings = settings
         self.cb = cb
         # 1.0: native tool-calling mode when the gateway advertises support (probed
-        # once, cached on the client). Any probe failure -- including clients (like
-        # older/fake test doubles) that don't even have the method -- means False,
-        # so the published fence-based path runs UNCHANGED against older gateways.
+        # once, cached on the client). Older gateways can use fence mode. An
+        # explicit authentication or rate-limit refusal stops before any completion.
         probe = getattr(client, "probe_tool_calling", None)
         try:
             self.native = bool(probe()) if callable(probe) else False
+        except WeioRequestRefused:
+            raise
         except Exception:
             self.native = False
         sp = system_prompt_native(root) if self.native else system_prompt(root)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.9
+
+- Report rejected API keys and rate limits consistently, including valid
+  `Retry-After` hints, and preserve saved keys when login verification fails.
+- Stop before starting a completion if authenticated capability discovery
+  rejects the key or rate-limits the request.
+
 ## 1.0.8
 
 - Report empty completion replies as errors in Ask and Coder. Coder stops on the

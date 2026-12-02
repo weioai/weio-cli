@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import __version__, settings as settings_mod, themes
 from .agent import Agent, Callbacks, TaskFailure, WRITE_TOOLS
-from .client import WeioClient
+from .client import WeioClient, WeioError, WeioRequestRefused
 from .tools import ToolResult
 
 try:
@@ -164,6 +164,7 @@ class AgentTUI:
         self.undo_stack: list[tuple] = []   # (path, old_text_or_None)
         self._spinner = None
         self._session = None
+        self._request_status = 0
         if _HAS_PTK and sys.stdin.isatty() and sys.stdout.isatty():
             cfg = Path(settings_mod._dir())
             cfg.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -328,7 +329,10 @@ class AgentTUI:
                 data = self.client.ledger_entries(state="open", limit=15)
                 print(format_ledger_view(rollup, data.get("entries") or []))
             except Exception as e:
-                print(_c("  " + str(e), RED))
+                print(_c("  " + str(e), RED), file=sys.stderr)
+                self._request_status = 1
+            else:
+                self._request_status = 0
         elif cmd == "/clear":
             print(_c("  conversation cleared.", GREEN))
             return "clear"
@@ -366,7 +370,15 @@ class AgentTUI:
 
     # ---- main loop ----
     def run(self) -> int:
-        ok = self.client.ping()
+        try:
+            self.client.models()
+        except WeioRequestRefused as error:
+            print(_c(str(error), RED), file=sys.stderr)
+            return 1
+        except WeioError:
+            ok = False
+        else:
+            ok = True
         print(_c(f"\n  ▟ weio {__version__}", BRAND) + _c("  coding agent", DIM))
         print(_c(f"  {self.root}", DIM))
         print(_c(f"  {self.client.base} · " + ("connected" if ok else "⚠ can't reach gateway"),
@@ -388,7 +400,11 @@ class AgentTUI:
         else:
             print(_c(f"  approval: {appr}  ·  type a task, /yolo to skip approvals, or /help\n", DIM))
 
-        agent = Agent(self.client, self.root, self.st, self._make_callbacks())
+        try:
+            agent = Agent(self.client, self.root, self.st, self._make_callbacks())
+        except WeioRequestRefused as error:
+            print(_c(str(error), RED), file=sys.stderr)
+            return 1
         while True:
             text = self._read()
             if text is None:
@@ -409,12 +425,12 @@ class AgentTUI:
             agent.approval = self.st.get("approval", "suggest")
             agent.max_steps = int(self.st.get("max_steps", 25))
             try:
-                agent.run_task(text)
+                self._request_status = int(isinstance(agent.run_task(text), TaskFailure))
             except KeyboardInterrupt:
                 self._stop_spin()
                 print(_c("\n  (interrupted)", YELLOW))
         print(_c("bye.", DIM))
-        return 0
+        return self._request_status
 
 
 # Display labels for gateway routing preferences.
@@ -459,7 +475,11 @@ def run_once(client: WeioClient, root: Path, task: str, *, approval: str | None 
     st["max_tokens"] = max_tokens or st.get("max_tokens", 4096)
     client.model = _agent_model(st.get("model", "auto"))
     tui = AgentTUI(client, root, st)
-    agent = Agent(client, root, st, tui._make_callbacks())
+    try:
+        agent = Agent(client, root, st, tui._make_callbacks())
+    except WeioRequestRefused as error:
+        print(_c(str(error), RED), file=sys.stderr)
+        return 1
     print(_c(f"  ▟ weio {__version__}", BRAND) + _c(f"  ·  {root}", DIM))
     result = agent.run_task(task)
     return 1 if isinstance(result, TaskFailure) or not isinstance(result, str) else 0

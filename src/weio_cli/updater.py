@@ -14,6 +14,7 @@ import time
 from typing import Optional
 
 from . import __version__, config
+from .client import WeioRequestRefused, check_request_refusal
 
 INDEX_JSON = os.environ.get("WEIO_UPDATE_INDEX", "https://pypi.org/pypi/weio-ai/json")
 _CACHE_NAME = "update_check.json"
@@ -39,23 +40,30 @@ def is_newer(latest: str, current: str) -> bool:
     return _parse_version(latest) > _parse_version(current)
 
 
-def fetch_latest(timeout: float = 2.5) -> Optional[str]:
+def fetch_latest(timeout: float = 2.5, *, report_refusal: bool = False) -> Optional[str]:
     try:
         import httpx
         r = httpx.get(INDEX_JSON, timeout=timeout,
                       headers={"User-Agent": f"weio-cli/{__version__}"})
+        if report_refusal:
+            check_request_refusal(
+                r, service="Package index",
+                auth_message="Package index refused access (401). Check the configured update index and its access policy.",
+            )
         if r.status_code != 200:
             return None
         return r.json()["info"]["version"]
+    except WeioRequestRefused:
+        raise
     except Exception:
         return None
 
 
 def check_for_update(current: str = __version__, *, ttl_hours: int = _TTL_HOURS,
-                     force: bool = False) -> Optional[str]:
+                     force: bool = False, report_refusal: bool = False) -> Optional[str]:
     """Return the latest version string if newer than `current`, else None.
 
-    Throttled to once per ttl_hours via a cache file; never raises.
+    Throttled via a cache file. Explicit updates can request refusal details.
     """
     if os.environ.get("WEIO_NO_UPDATE_CHECK") == "1":
         return None
@@ -72,7 +80,7 @@ def check_for_update(current: str = __version__, *, ttl_hours: int = _TTL_HOURS,
         last = float(data.get("last_check", 0) or 0)
 
         if force or not latest or (now - last) > ttl_hours * 3600:
-            fetched = fetch_latest()
+            fetched = fetch_latest(report_refusal=True) if report_refusal else fetch_latest()
             if fetched:
                 latest = fetched
                 try:
@@ -83,6 +91,9 @@ def check_for_update(current: str = __version__, *, ttl_hours: int = _TTL_HOURS,
 
         if latest and is_newer(latest, current):
             return latest
+    except WeioRequestRefused:
+        if report_refusal:
+            raise
     except Exception:
         pass
     return None

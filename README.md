@@ -178,6 +178,12 @@ Using a different OpenAI-compatible endpoint (e.g. a gateway on your LAN)? Point
 Requests count against your Weio account's monthly compute allowance.
 
 
+## Release 1.0.9
+
+The CLI explains missing or invalid keys and gateway rate limits. It shows
+retry timing when the gateway supplies it. If authenticated discovery rejects
+a key or rate-limits a request, Coder stops before requesting a completion.
+
 ## Release 1.0.8
 
 Ask and Coder now report an error when the gateway returns an empty

@@ -147,3 +147,44 @@ def test_consumed_code_tells_user_to_revoke_unused_key(monkeypatch, clock, capsy
     stdout, stderr = capsys.readouterr()
     assert "revoke the unused “Weio CLI (device code)” key in Settings → API keys" in stderr
     assert VALUE not in stdout + stderr and CODE not in stdout + stderr
+
+
+@pytest.mark.parametrize("status", [401, 429])
+@pytest.mark.parametrize("phase", ["start", "poll"])
+def test_device_refusal_is_clear_even_with_non_json_body(monkeypatch, clock, capsys, status, phase):
+    denied = httpx.Response(status, headers={"Retry-After": "17"}, text="private fixture")
+    responses = [denied] if phase == "start" else [response(200, START), denied]
+    requests, _ = transport(monkeypatch, iter(responses))
+
+    assert device.device_login(device.API_BASE) is None
+    endpoints = ["start"] if phase == "start" else ["start", "poll"]
+    assert [url.rsplit("/", 1)[-1] for url, _ in requests] == endpoints
+    output = capsys.readouterr()
+    assert ("Device authorization refused (401)" if status == 401
+            else "Device sign-in Retry-After: 17 seconds.") in output.err
+    assert "private fixture" not in output.out + output.err
+    assert "Traceback" not in output.err
+
+
+@pytest.mark.parametrize("retry_after,ttl,expected_sleeps,returns_key", [
+    ("17", 600, [5, 17], True),
+    ("60", 30, [5], False),
+    ("private fixture value", 600, [5, 10], True),
+])
+def test_device_slow_down_respects_retry_after_within_deadline(
+    monkeypatch, clock, capsys, retry_after, ttl, expected_sleeps, returns_key,
+):
+    limited = response(429, {"status": "slow_down"}, "slow_down")
+    limited.headers["Retry-After"] = retry_after
+    replies = [response(200, START | {"expires_in": ttl}), limited]
+    if returns_key:
+        replies.append(response(200, APPROVED))
+    requests, _ = transport(monkeypatch, iter(replies))
+
+    assert device.device_login(device.API_BASE) == (VALUE if returns_key else None)
+    assert clock == expected_sleeps and len(requests) == len(replies)
+    output = capsys.readouterr()
+    assert "rate limit reached (429)" in output.err
+    if not returns_key:
+        assert "after the device code expires" in output.err
+    assert VALUE not in output.out + output.err and "private fixture" not in output.err

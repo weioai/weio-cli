@@ -101,12 +101,18 @@ def probe(client, base, key):
     return 0
 
 
-def probe_public_discovery(client):
+def probe_public_discovery(client, *, expect_protected=False):
     try:
         request = httpx.Request("GET", PUBLIC_DISCOVERY)
         response = client.send(request, auth=None, follow_redirects=False)
     except httpx.HTTPError:
         print("FAIL public GET /v1 transport")
+        return 1
+    if expect_protected:
+        if response.status_code in (401, 429):
+            print(f"PASS anonymous GET /v1 HTTP {response.status_code}")
+            return 0
+        print(f"FAIL anonymous GET /v1 HTTP {response.status_code}, expected 401 or 429")
         return 1
     if response.status_code != 200:
         print(f"FAIL public GET /v1 HTTP {response.status_code}")
@@ -127,15 +133,17 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--public-discovery", action="store_true",
                       help="Check the public GET /v1 capability without credentials.")
+    mode.add_argument("--r10-discovery", action="store_true",
+                      help="Check that r10 GET /v1 returns 401 or 429 without a bearer.")
     mode.add_argument("--public-auth-check", action="store_true",
                       help="Check that public GET /v1/models and /v1/usage refuse anonymous requests.")
     mode.add_argument("--live-readonly", action="store_true",
                       help="Use WEIO_QA_API_KEY and WEIO_QA_BASE_URL for GET models and usage.")
     args = parser.parse_args(argv)
-    if args.public_discovery or args.public_auth_check:
+    if args.public_discovery or args.r10_discovery or args.public_auth_check:
         with httpx.Client(timeout=10.0, follow_redirects=False, trust_env=False) as client:
-            if args.public_discovery:
-                return probe_public_discovery(client)
+            if args.public_discovery or args.r10_discovery:
+                return probe_public_discovery(client, expect_protected=args.r10_discovery)
             return probe_anonymous_reads(client, PUBLIC_DISCOVERY)
     if not args.live_readonly:
         print("SKIP live check. See --help for the read-only probes.")

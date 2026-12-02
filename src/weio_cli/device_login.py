@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import math
 import os
 import re
@@ -14,6 +15,7 @@ import webbrowser
 import httpx
 
 from . import __version__
+from .client import WeioRequestRefused, check_request_refusal, parse_retry_after
 
 API_BASE = "https://api.weio.ai/v1"
 APP_ORIGIN = "https://app.weio.ai"
@@ -50,14 +52,26 @@ def _origin(api_base: str) -> Optional[str]:
     return None
 
 
-def _response(http: httpx.Client, endpoint: str, data: dict, timeout: float) -> tuple[int, dict]:
+def _response(http: httpx.Client, endpoint: str, data: dict, timeout: float, *, polling: bool = False):
     response = http.post(endpoint, json=data, timeout=timeout)
-    if len(response.content) > 16384:
-        raise ValueError("unexpected device response size")
-    result = response.json()
-    if type(result) is not dict or type(result.get("data")) is not dict:
+    status = response.status_code
+    retry_after = response.headers.get("Retry-After", "")
+    body = None
+    if status != 401 and len(response.content) <= 16384:
+        try:
+            body = response.json()
+        except ValueError:
+            pass
+    valid_body = isinstance(body, dict) and isinstance(body.get("data"), dict)
+    slow_down = polling and status == 429 and valid_body and body.get("error") in ("slow_down", "rate_limited")
+    if not slow_down:
+        check_request_refusal(response, service="Device sign-in", auth_message=(
+            "Device authorization refused (401). Run `weio login` for a new code or "
+            "`weio login --no-browser` with a valid API key."
+        ))
+    if not valid_body:
         raise ValueError("unexpected device response shape")
-    return response.status_code, result
+    return status, body, retry_after
 
 
 def _match(pattern, value) -> bool:
@@ -76,7 +90,7 @@ def _exchange(http: httpx.Client, origin: str, timeout: float, open_browser: boo
     endpoint = origin + "/api/public/cli/device"
     link = origin + "/cli/device"
     deadline = time.monotonic() + min(timeout, MAX_TTL)
-    status, body = _response(
+    status, body, _ = _response(
         http, endpoint + "/start", {"client_name": f"weio-cli/{__version__}"}, min(15, timeout),
     )
     data = body["data"]
@@ -105,8 +119,8 @@ def _exchange(http: httpx.Client, origin: str, timeout: float, open_browser: boo
         if remaining <= 0:
             break
         try:
-            status, body = _response(
-                http, endpoint + "/poll", {"device_code": device_code}, min(15, remaining),
+            status, body, retry_after = _response(
+                http, endpoint + "/poll", {"device_code": device_code}, min(15, remaining), polling=True,
             )
         except httpx.TransportError:
             continue
@@ -132,6 +146,18 @@ def _exchange(http: httpx.Client, origin: str, timeout: float, open_browser: boo
             interval = min(MAX_INTERVAL, max(interval + MIN_INTERVAL, updated)) if _valid_number(
                 updated, MIN_INTERVAL, MAX_INTERVAL
             ) else min(MAX_INTERVAL, interval + MIN_INTERVAL)
+            delay = parse_retry_after(retry_after)
+            if isinstance(delay, datetime):
+                delay = (delay - datetime.now(timezone.utc)).total_seconds()
+            if delay is not None:
+                interval = max(interval, delay)
+            if interval >= deadline - time.monotonic():
+                print(f"Device sign-in rate limit reached (429). The next poll is in {interval:g} seconds, "
+                      "after the device code expires. Run `weio login` again when the wait has elapsed.",
+                      file=sys.stderr)
+                return None
+            print(f"Device sign-in rate limit reached (429). Waiting {interval:g} seconds before the next poll.",
+                  file=sys.stderr)
             continue
         if status == 410:
             print(f"This device code was already used. {UNUSED_DEVICE_KEY_HINT}", file=sys.stderr)
@@ -156,6 +182,8 @@ def device_login(api_base: str, timeout: float = 600.0, open_browser: bool = Fal
     try:
         with httpx.Client(follow_redirects=False, trust_env=False) as http:
             return _exchange(http, origin, timeout, open_browser)
+    except WeioRequestRefused as error:
+        print(error, file=sys.stderr)
     except (httpx.HTTPError, ValueError):
         print("Device sign-in could not be verified. Run `weio login` to try again.", file=sys.stderr)
     except KeyboardInterrupt:

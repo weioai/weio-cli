@@ -7,7 +7,7 @@ import ssl
 import httpx
 
 from . import __version__, config
-from .client import WeioError, validate_gateway_base
+from .client import WeioError, WeioRateLimitError, check_request_refusal, validate_gateway_base
 
 
 def _connection_diagnosis(error: Exception) -> str:
@@ -55,6 +55,13 @@ def diagnose(args) -> int:
         with httpx.Client(timeout=5.0, follow_redirects=False, trust_env=True, auth=httpx.Auth()) as client:
             with client.stream("GET", base) as response:
                 print(f"API: REACHABLE (HTTP {response.status_code}, unauthenticated probe)")
+                if response.status_code == 401:
+                    print("API key required. Run `weio login` to add a key or `weio ping` to check your configured key.")
+                elif response.status_code == 429:
+                    check_request_refusal(response)
+    except WeioRateLimitError as error:
+        print(error)
+        return 1
     except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError, ImportError) as error:
         print(f"API: UNREACHABLE ({_connection_diagnosis(error)})")
         return 1
