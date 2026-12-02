@@ -76,19 +76,40 @@ def test_malformed_contract_reply_fails_without_replay(mock_gateway, method, rep
     assert len(requests) == 1
 
 
+@pytest.mark.parametrize("line_ending", ["\n", "\r\n", "\r"])
 @pytest.mark.parametrize("terminal", [
     "data: [DONE]\n\n",
     'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
 ])
-def test_stream_accepts_completion_signals(mock_gateway, terminal):
+def test_stream_accepts_completion_signals(mock_gateway, terminal, line_ending):
     stream = 'data: {"choices":[{"delta":{"content":"complete"}}]}\n\n' + terminal
     requests = mock_gateway(lambda _: httpx.Response(
-        200, headers={"Content-Type": "text/event-stream"}, text=stream,
+        200, headers={"Content-Type": "text/event-stream"}, text=stream.replace("\n", line_ending),
     ))
     client = WeioClient("qa-scoped-fixture", DEFAULT_BASE)
     assert list(client.chat_stream([{"role": "user", "content": "stream fixture"}])) == ["complete"]
     request, = requests
     assert request.method == "POST" and request.url.path == "/v1/chat/completions"
+
+
+@pytest.mark.parametrize("suffix", ["", "\n"])
+@pytest.mark.parametrize("tail", [
+    "data: [DONE]",
+    'data: {"choices":[{"delta":{"content":"unframed"},"finish_reason":"stop"}]}',
+    'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]',
+])
+def test_cli_rejects_eof_inside_final_stream_event(mock_gateway, capsys, tail, suffix):
+    stream = 'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n' + tail + suffix
+    requests = mock_gateway(lambda _: httpx.Response(
+        200, headers={"Content-Type": "text/event-stream"}, text=stream,
+    ))
+    assert cli.main(["ask", "stream fixture", "--base", DEFAULT_BASE, "--key", "qa-scoped-fixture"]) == 1
+    output = capsys.readouterr()
+    assert output.out == "partial"
+    assert "Gateway stream ended inside an event." in output.err
+    assert "Check the request outcome before retrying." in output.err
+    request, = requests
+    assert (request.method, request.url.path) == ("POST", "/v1/chat/completions")
 
 
 @pytest.mark.parametrize("finish_reason", [None, "unknown"])

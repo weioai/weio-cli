@@ -202,6 +202,7 @@ class WeioClient:
 
     @staticmethod
     def _sse_events(lines):
+        """Yield only events terminated by a blank line."""
         data = []
         for line in lines:
             if line == "":
@@ -212,7 +213,7 @@ class WeioClient:
                 value = line[5:]
                 data.append(value[1:] if value.startswith(" ") else value)
         if data:
-            yield "\n".join(data)
+            raise WeioError("Gateway stream ended inside an event. Check the request outcome before retrying.")
 
     def chat_stream(self, messages: list[dict], *, max_tokens: int = 2048,
                     temperature: float = 0.7, model: Optional[str] = None) -> Iterator[str]:
