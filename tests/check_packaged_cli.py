@@ -15,8 +15,8 @@ from tempfile import TemporaryDirectory
 from check_release_payload import read_members, sdist_members, wheel_members
 
 
-CONTRACT_TESTS = ("test_cli_v1_wire.py", "test_v1_contract.py", "test_v1_http_transport.py")
-FIXTURES = ("conftest.py", "check_v1_readonly.py", "v1_contract_fixture.py", *CONTRACT_TESTS)
+CONTRACT_TESTS = ("test_cli_help.py", "test_cli_v1_wire.py", "test_v1_contract.py", "test_v1_http_transport.py")
+FIXTURES = ("cli_help.json", "conftest.py", "check_v1_readonly.py", "v1_contract_fixture.py", *CONTRACT_TESTS)
 RELEASE_VERSION = "1.0.6"
 _WORD_SEPARATOR = r"[\s\u2010-\u2015-]+"
 RETIRED_WORDING = re.compile(

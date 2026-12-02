@@ -1,5 +1,6 @@
 """Exercise real HTTP framing over a disposable Unix socket."""
 
+import errno
 import json
 import socket
 import socketserver
@@ -75,6 +76,7 @@ def http_gateway(monkeypatch, respond):
 
                     local.setattr(httpx, "Client", device_client)
                     local.setattr(httpx, "get", client.get)
+                    local.setattr(httpx, "post", client.post)
                     local.setattr(httpx, "stream", client.stream)
                     yield requests
             finally:
@@ -117,6 +119,87 @@ def test_cli_uses_http_transport_without_resending(
         "temperature": 0.7,
         "stream": True,
     }
+
+
+@pytest.mark.parametrize("status,headers,message", [
+    (401, {}, "Authentication failed (401). Check your API key."),
+    (403, {}, "Access refused (403). Check your key scope"),
+    (404, {}, "Check the model ID with `weio models`"),
+    (429, {"Retry-After": "017"}, "Gateway Retry-After: 17 seconds."),
+    (429, {"Retry-After": "Wed, 02 Dec 2026 10:30:00 GMT"}, "Gateway Retry-After: 2026-12-02 10:30:00 UTC."),
+    (429, {"Retry-After": "private fixture value"}, "rate limit or usage quota"),
+    (500, {}, "Gateway error (500). Check the request outcome before retrying."),
+    (503, {}, "Gateway unavailable (503). Check the request outcome before retrying."),
+])
+def test_ask_http_failure_messages_over_local_http(monkeypatch, capsys, status, headers, message):
+    def respond(*_):
+        return httpx.Response(status, headers=headers, json={"error": {"message": "private fixture body"}})
+
+    with http_gateway(monkeypatch, respond) as requests:
+        assert cli.main(["ask", "fixture", "--base", BASE, "--key", "request-fixture", "--no-stream"]) == 1
+    output = capsys.readouterr()
+    assert output.out == "" and message in output.err
+    assert all(text not in output.err for text in ("private fixture", "request-fixture", "Traceback"))
+    (method, path, authorization, _), = requests
+    assert (method, path, authorization) == ("POST", "/v1/chat/completions", "Bearer request-fixture")
+
+
+@pytest.mark.parametrize("key", [None, "fixture key", "fixture\nnested", "fixture-\u2603"])
+def test_ask_refuses_missing_or_malformed_credentials_locally(monkeypatch, capsys, key):
+    command = ["ask", "fixture", "--base", BASE, "--no-stream"]
+    if key is not None:
+        command.extend(["--key", key])
+    with http_gateway(monkeypatch, lambda *_: httpx.Response(401)) as requests:
+        assert cli.main(command) == 2
+    output = capsys.readouterr()
+    expected = "No API key." if key is None else "Invalid API key format."
+    assert output.out == "" and expected in output.err
+    assert "Traceback" not in output.err and "fixture" not in output.err
+    assert requests == []
+
+
+@pytest.mark.parametrize("body", [b"not JSON", b'{"choices":[{"message":'])
+def test_ask_rejects_malformed_json_over_local_http(monkeypatch, capsys, body):
+    def respond(*_):
+        return httpx.Response(200, headers={"Content-Type": "application/json"}, content=body)
+
+    with http_gateway(monkeypatch, respond) as requests:
+        assert cli.main(["ask", "fixture", "--base", BASE, "--key", "request-fixture", "--no-stream"]) == 1
+    output = capsys.readouterr()
+    assert output.out == "" and "Unexpected response shape." in output.err
+    assert "Traceback" not in output.err and body.decode() not in output.err
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("underlying,message", [
+    (OSError(errno.ENETDOWN, "private fixture detail"), "The local network is unavailable."),
+    (socket.gaierror(socket.EAI_NONAME, "private fixture detail"), "Could not resolve the gateway hostname."),
+    (None, "Gateway request timed out."),
+])
+def test_ask_reports_connection_failures_without_private_details(mock_gateway, capsys, underlying, message):
+    def respond(request):
+        if underlying is not None:
+            raise httpx.ConnectError("private fixture detail", request=request) from underlying
+        raise httpx.ReadTimeout("private fixture detail", request=request)
+
+    requests = mock_gateway(respond)
+    assert cli.main(["ask", "fixture", "--base", BASE, "--key", "request-fixture", "--no-stream"]) == 1
+    output = capsys.readouterr()
+    assert output.out == "" and message in output.err
+    assert ("Check the request outcome before retrying." in output.err) is (underlying is None)
+    assert "private fixture detail" not in output.err
+    assert len(requests) == 1
+
+
+def test_interactive_ctrl_c_reports_interruption(monkeypatch, capsys):
+    def interrupt(_prompt):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("builtins.input", interrupt)
+    with http_gateway(monkeypatch, lambda *_: pytest.fail("interrupted chat reached HTTP")) as requests:
+        assert cli.main(["chat", "--base", BASE, "--key", "request-fixture"]) == 130
+    assert requests == []
+    assert capsys.readouterr().err == "Interrupted.\n"
 
 
 @pytest.mark.parametrize("recover", [False, True], ids=["exit-after-failure", "recover"])

@@ -596,7 +596,8 @@ def test_completion_transport_failure_reports_unknown_outcome(
         if mode == "chat_stream":
             list(result)
     message = str(failure.value)
-    assert "Network error talking to the gateway." in message
+    expected = "Gateway request timed out." if issubclass(failure_type, httpx.TimeoutException) else "Network error talking to the gateway."
+    assert expected in message
     assert ("Check the request outcome before retrying." in message) is unknown_outcome
     assert "private transport detail" not in message
     request, = requests

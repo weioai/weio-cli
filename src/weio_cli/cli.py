@@ -289,7 +289,7 @@ def cmd_chat(args) -> int:
     while True:
         try:
             q = input(_c("you> ", "prompt")).strip()
-        except (EOFError, KeyboardInterrupt):
+        except EOFError:
             print()
             break
         if not q:
@@ -726,6 +726,7 @@ def main(argv=None) -> int:
         rc = args.func(args)
     except KeyboardInterrupt:
         print()
+        print("Interrupted.", file=sys.stderr)
         return 130
     # Throttled, fail-silent update notice (skipped for tui — it shows its own
     # in the header — and for the update command itself).

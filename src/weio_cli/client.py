@@ -1,7 +1,11 @@
 """Thin client for the Weio OpenAI-compatible gateway."""
 from __future__ import annotations
 
+import errno
 import json
+import socket
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode
 from typing import Iterator, Optional
 
@@ -26,14 +30,36 @@ _CHAT_HTTP_ERRORS = {
     401: "Authentication failed (401). Check your API key.",
     402: "The gateway requires payment or available credits (402). Check your account.",
     403: "Access refused (403). Check your key scope and account access.",
+    404: "Model or completion route unavailable (404). Check the model ID with `weio models` and verify the gateway URL.",
     429: "Gateway rate limit or usage quota reached (429). Check your account usage and gateway limits.",
     503: "Gateway unavailable (503). Check the request outcome before retrying.",
 }
 
 
-def _check_chat_status(status: int) -> None:
+def _retry_after_hint(value: str) -> str:
+    value = value.strip()
+    if len(value) <= 10 and value.isascii() and value.isdecimal():
+        return f" Gateway Retry-After: {int(value)} seconds."
+    try:
+        retry_at = parsedate_to_datetime(value)
+        if retry_at.tzinfo is not None:
+            retry_at = retry_at.astimezone(timezone.utc)
+    except (TypeError, ValueError, OverflowError):
+        return ""
+    return f" Gateway Retry-After: {retry_at:%Y-%m-%d %H:%M:%S} UTC."
+
+
+def _check_chat_status(response: httpx.Response) -> None:
+    status = response.status_code
     if status >= 400:
-        raise WeioError(_CHAT_HTTP_ERRORS.get(status, f"Gateway error {status}."))
+        message = _CHAT_HTTP_ERRORS.get(status)
+        if message is None:
+            message = f"Gateway error {status}."
+            if 500 <= status < 600:
+                message = f"Gateway error ({status}). Check the request outcome before retrying."
+        if status == 429:
+            message += _retry_after_hint(response.headers.get("Retry-After", ""))
+        raise WeioError(message)
     if status != 200:
         raise WeioError(f"Unexpected completion status ({status}). Check the request outcome before retrying.")
 
@@ -46,6 +72,15 @@ def _reject_tool_call_in_text_completion(finish_reason: Optional[str], message: 
 
 def _chat_transport_error(cause: httpx.HTTPError) -> WeioError:
     message = "Network error talking to the gateway."
+    if isinstance(cause, httpx.TimeoutException):
+        message = "Gateway request timed out."
+    elif isinstance(cause, httpx.ConnectError):
+        transport = cause.__cause__
+        for error in (transport, getattr(transport, "__cause__", None)):
+            if isinstance(error, socket.gaierror):
+                return WeioError("Could not resolve the gateway hostname.")
+            if isinstance(error, OSError) and error.errno in (errno.ENETDOWN, errno.ENETUNREACH):
+                return WeioError("The local network is unavailable.")
     if not isinstance(cause, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)):
         # Once transmission may have started, the gateway may already be processing it.
         message += " Check the request outcome before retrying."
@@ -70,6 +105,8 @@ class WeioClient:
     def __init__(self, api_key: str, base: str, *, model: str = "auto", timeout: float = 180.0):
         if not api_key:
             raise WeioError("No API key. Run `weio login` or pass --key / set WEIO_API_KEY.")
+        if not isinstance(api_key, str) or any(not 33 <= ord(char) <= 126 for char in api_key):
+            raise WeioError("Invalid API key format. Use a single API key without spaces or control characters.")
         self.api_key = api_key
         self.base = validate_gateway_base(base)
         self.model = model
@@ -148,7 +185,7 @@ class WeioClient:
                            json=payload, timeout=self.timeout)
         except httpx.HTTPError as e:
             raise _chat_transport_error(e) from e
-        _check_chat_status(r.status_code)
+        _check_chat_status(r)
         return self._parse_buffered_chat_text(r)
 
     def probe_tool_calling(self) -> bool:
@@ -188,7 +225,7 @@ class WeioClient:
                            json=payload, timeout=self.timeout)
         except httpx.HTTPError as e:
             raise _chat_transport_error(e) from e
-        _check_chat_status(r.status_code)
+        _check_chat_status(r)
         try:
             data = r.json()
             if not isinstance(data, dict) or "error" in data:
@@ -255,7 +292,7 @@ class WeioClient:
         try:
             with httpx.stream("POST", f"{self.base}/chat/completions",
                               headers=self._headers(), json=payload, timeout=self.timeout) as r:
-                _check_chat_status(r.status_code)
+                _check_chat_status(r)
 
                 ctype = r.headers.get("content-type", "").lower()
                 # Some gateways return a buffered completion for stream=true.
