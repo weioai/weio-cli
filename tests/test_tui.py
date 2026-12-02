@@ -1,12 +1,18 @@
 """Tests for unit-testable TUI input helpers."""
 from __future__ import annotations
 
-import sys
+from functools import partial
 from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+from prompt_toolkit.input.base import DummyInput
+from prompt_toolkit.output.base import DummyOutput
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from weio_cli import tui  # noqa: E402
+from weio_cli.client import WeioClient  # noqa: E402
 
 
 class FakeBuffer:
@@ -43,3 +49,16 @@ def test_enter_handler_submits_without_mutating_text():
 
     assert event.current_buffer.text == "line one\nline two"
     assert event.current_buffer.submitted is True
+
+
+def test_interactive_coder_creates_prompt_session(monkeypatch, tmp_path):
+    prompt_session = tui.PromptSession
+    monkeypatch.setattr(tui, "_TTY", True)
+    monkeypatch.setattr(tui.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr(tui, "PromptSession", partial(prompt_session, input=DummyInput(), output=DummyOutput()))
+    client = WeioClient("prompt-fixture", "https://fixture.example.test/v1")
+
+    agent = tui.AgentTUI(client, tmp_path, {})
+
+    assert isinstance(agent._session, prompt_session)
+    assert agent._session.multiline is True
