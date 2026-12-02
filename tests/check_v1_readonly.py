@@ -27,13 +27,29 @@ def qa_base(value):
 
 
 def probe(client, base, key):
-    for route in ("models", "usage"):
+    routes = ("models", "usage")
+    # Explicit requests omit client headers and cookies, including cookies set by QA.
+    for route in routes:
         try:
-            response = client.get(f"{base}/{route}", headers={"Authorization": f"Bearer {key}"})
+            request = httpx.Request("GET", f"{base}/{route}")
+            response = client.send(request, auth=None, follow_redirects=False, stream=True)
+            response.close()
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+            print(f"FAIL anonymous GET /v1/{route} transport")
+            return 1
+        if response.status_code != 401:
+            print(f"FAIL anonymous GET /v1/{route} HTTP {response.status_code}, expected 401")
+            return 1
+        print(f"PASS anonymous GET /v1/{route} HTTP 401")
+
+    for route in routes:
+        try:
+            request = httpx.Request("GET", f"{base}/{route}", headers={"Authorization": f"Bearer {key}"})
+            response = client.send(request, auth=None, follow_redirects=False)
         except (httpx.HTTPError, httpx.InvalidURL, ValueError):
             print(f"FAIL GET /v1/{route} transport")
             return 1
-        if not response.is_success:
+        if response.status_code != 200:
             print(f"FAIL GET /v1/{route} HTTP {response.status_code}")
             return 1
         try:

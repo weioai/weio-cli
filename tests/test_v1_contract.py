@@ -135,39 +135,73 @@ def test_stream_preserves_buffered_json_gateway_fallback(mock_gateway):
     assert len(requests) == 1
 
 
-def test_readonly_probe_uses_only_two_gets_and_hides_account_data(capsys):
+def test_readonly_probe_checks_bearer_requirement_and_hides_account_data(capsys):
     requests = []
 
     def respond(request):
         requests.append(request)
+        if "authorization" not in request.headers:
+            return httpx.Response(401, headers={"Set-Cookie": "session=synthetic; Path=/"})
         if request.url.path == "/v1/models":
             return httpx.Response(200, json={"object": "list", "data": [{"id": "fixture"}]})
         return httpx.Response(200, json={"tier": "solo", "email": "offline@example.test"})
 
-    with httpx.Client(transport=httpx.MockTransport(respond), follow_redirects=False) as client:
+    with httpx.Client(transport=httpx.MockTransport(respond),
+                      headers={"Authorization": "Bearer ignored-fixture"}, follow_redirects=True) as client:
         base = check_v1_readonly.qa_base("https://qa.example.test/v1")
         assert check_v1_readonly.probe(client, base, "qa-fixture") == 0
     assert [(r.method, str(r.url)) for r in requests] == [
         ("GET", "https://qa.example.test/v1/models"),
         ("GET", "https://qa.example.test/v1/usage"),
+        ("GET", "https://qa.example.test/v1/models"),
+        ("GET", "https://qa.example.test/v1/usage"),
     ]
-    assert all(r.headers["authorization"] == "Bearer qa-fixture" and r.content == b"" for r in requests)
-    assert capsys.readouterr().out.splitlines() == ["PASS GET /v1/models", "PASS GET /v1/usage"]
+    assert [r.headers.get("authorization") for r in requests] == [None, None, "Bearer qa-fixture", "Bearer qa-fixture"]
+    assert all("cookie" not in r.headers and r.content == b"" for r in requests)
+    assert capsys.readouterr().out.splitlines() == [
+        "PASS anonymous GET /v1/models HTTP 401", "PASS anonymous GET /v1/usage HTTP 401",
+        "PASS GET /v1/models", "PASS GET /v1/usage",
+    ]
 
 
-@pytest.mark.parametrize("status", [302, 401, 503])
+@pytest.mark.parametrize("route", ["models", "usage"])
+@pytest.mark.parametrize("status", [200, 302, 403, 503])
+def test_readonly_probe_withholds_key_unless_both_anonymous_reads_are_denied(route, status, capsys):
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        code = status if request.url.path == f"/v1/{route}" else 401
+        return httpx.Response(code, headers={"Location": "https://elsewhere.example.test/v1"},
+                              json={"error": "private fixture detail"})
+
+    with httpx.Client(transport=httpx.MockTransport(respond), follow_redirects=True) as client:
+        assert check_v1_readonly.probe(client, "https://qa.example.test/v1", "qa-fixture") == 1
+    expected_paths = ["/v1/models"] if route == "models" else ["/v1/models", "/v1/usage"]
+    assert [r.url.path for r in requests] == expected_paths
+    assert all("authorization" not in r.headers for r in requests)
+    output = capsys.readouterr().out
+    assert output.splitlines()[-1] == f"FAIL anonymous GET /v1/{route} HTTP {status}, expected 401"
+    assert "private fixture detail" not in output
+
+
+@pytest.mark.parametrize("status", [201, 302, 401, 503])
 def test_readonly_probe_stops_on_failure_and_hides_response(status, capsys):
     requests = []
 
     def respond(request):
         requests.append(request)
+        if "authorization" not in request.headers:
+            return httpx.Response(401)
         return httpx.Response(status, headers={"Location": "https://elsewhere.example.test/v1"},
                               json={"error": "private fixture detail"})
 
-    with httpx.Client(transport=httpx.MockTransport(respond), follow_redirects=False) as client:
+    with httpx.Client(transport=httpx.MockTransport(respond), follow_redirects=True) as client:
         assert check_v1_readonly.probe(client, "https://qa.example.test/v1", "qa-fixture") == 1
-    assert len(requests) == 1
-    assert capsys.readouterr().out == f"FAIL GET /v1/models HTTP {status}\n"
+    assert [request.url.path for request in requests] == ["/v1/models", "/v1/usage", "/v1/models"]
+    output = capsys.readouterr().out
+    assert output.splitlines()[-1] == f"FAIL GET /v1/models HTTP {status}"
+    assert "private fixture detail" not in output
 
 
 def test_opt_in_live_without_qa_key_skips(monkeypatch, capsys):
