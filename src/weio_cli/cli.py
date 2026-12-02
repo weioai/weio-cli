@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import io
 import os
 import stat
 import sys
@@ -36,7 +37,7 @@ def _max_tokens(args) -> int:
 
 
 def _c(text: str, role: str) -> str:
-    if not sys.stdout.isatty():
+    if not themes.use_color(sys.stdout):
         return text
     return f"\033[{themes.code(role)}m{text}\033[0m"
 
@@ -712,6 +713,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
+    # Preserve the terminal's encoding and escape characters it cannot represent.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper) and stream.errors in ("strict", "surrogateescape"):
+            stream.reconfigure(errors="backslashreplace")
     argv = list(sys.argv[1:] if argv is None else argv)
     parser = build_parser()
 

@@ -17,7 +17,7 @@ from check_release_payload import read_members, sdist_members, wheel_members
 
 CONTRACT_TESTS = (
     "test_cli_help.py", "test_cli_v1_wire.py", "test_doctor_completion.py",
-    "test_v1_contract.py", "test_v1_http_transport.py",
+    "test_platform_cli.py", "test_v1_contract.py", "test_v1_http_transport.py",
 )
 FIXTURES = ("cli_help.json", "conftest.py", "check_v1_readonly.py", "v1_contract_fixture.py", *CONTRACT_TESTS)
 RELEASE_VERSION = "1.0.7"

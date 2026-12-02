@@ -6,10 +6,10 @@ preferences for the coding agent.
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 from . import themes
+from .config import _dir
 
 APPROVAL_MODES = ("suggest", "auto-edit", "full-auto")
 
@@ -25,10 +25,6 @@ DEFAULTS = {
 _VALID_KEYS = set(DEFAULTS)
 
 
-def _dir() -> Path:
-    return Path(os.environ.get("WEIO_CONFIG_DIR", str(Path.home() / ".weio")))
-
-
 def _file() -> Path:
     return _dir() / "settings.json"
 
@@ -36,8 +32,8 @@ def _file() -> Path:
 def load() -> dict:
     data = dict(DEFAULTS)
     try:
-        if _file().exists():
-            data.update({k: v for k, v in json.loads(_file().read_text()).items() if k in _VALID_KEYS})
+        saved = json.loads(_file().read_text(encoding="utf-8"))
+        data.update({k: v for k, v in saved.items() if k in _VALID_KEYS})
     except Exception:
         pass
     data["theme"] = themes.normalize_theme(data.get("theme"))
@@ -48,7 +44,7 @@ def save(data: dict) -> Path:
     _dir().mkdir(parents=True, exist_ok=True)
     clean = {k: v for k, v in data.items() if k in _VALID_KEYS}
     clean["theme"] = themes.normalize_theme(clean.get("theme"))
-    _file().write_text(json.dumps(clean, indent=2))
+    _file().write_text(json.dumps(clean, indent=2), encoding="utf-8")
     return _file()
 
 

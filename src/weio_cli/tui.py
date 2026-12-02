@@ -24,6 +24,7 @@ try:
     from prompt_toolkit.formatted_text import FormattedText
     from prompt_toolkit.history import FileHistory
     from prompt_toolkit.key_binding import KeyBindings
+    from prompt_toolkit.output import ColorDepth
     from prompt_toolkit.styles import Style
     _HAS_PTK = True
 except Exception:  # pragma: no cover
@@ -33,7 +34,9 @@ _TTY = sys.stdout.isatty()
 
 
 def _c(s: str, role: str, theme: themes.Theme | None = None) -> str:
-    return f"\033[{themes.code(role, theme)}m{s}\033[0m" if _TTY else s
+    if not themes.use_color(sys.stdout):
+        return s
+    return f"\033[{themes.code(role, theme)}m{s}\033[0m"
 
 
 BRAND = "brand"
@@ -174,6 +177,7 @@ class AgentTUI:
                 multiline=True,
                 key_bindings=_build_input_bindings(),
                 style=_ptk_style(self.theme),
+                color_depth=None if themes.use_color(sys.stdout) else ColorDepth.DEPTH_1_BIT,
             )
 
     # ---- callbacks for the agent ----

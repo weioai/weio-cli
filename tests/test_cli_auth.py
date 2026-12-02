@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import warnings
 from pathlib import Path
@@ -341,7 +342,8 @@ def test_login_device_flow_tags_source_device_and_whoami_reports_cli_agent_key(m
     capsys.readouterr()
 
     assert rc == 0
-    assert (tmp_path / "config.json").stat().st_mode & 0o777 == 0o600
+    if os.name == "posix":
+        assert (tmp_path / "config.json").stat().st_mode & 0o777 == 0o600
     data = json.loads((tmp_path / "config.json").read_text())
     assert data["api_key"] == "weio_sk_device_minted"
     assert data["key_source"] == "device"

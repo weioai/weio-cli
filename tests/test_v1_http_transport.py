@@ -2,6 +2,7 @@
 
 import errno
 import json
+import os
 import socket
 import socketserver
 from contextlib import contextmanager
@@ -18,7 +19,10 @@ from weio_cli import cli, config, device_login
 from v1_contract_fixture import FIXTURE_BEARER, read_response
 
 
-pytestmark = pytest.mark.skipif(not hasattr(socketserver, "UnixStreamServer"), reason="Unix sockets are unavailable")
+pytestmark = pytest.mark.skipif(
+    os.name != "posix" or not hasattr(socketserver, "UnixStreamServer"),
+    reason="IP-free HTTP framing fixtures use POSIX Unix sockets",
+)
 
 CONNECT = socket.socket.connect
 BASE = "http://fixture.invalid/v1"

@@ -151,6 +151,9 @@ Enable completion for your current shell:
 To keep completion across sessions, add the relevant command to your shell's
 startup file after Weio is on your `PATH`.
 
+Set `NO_COLOR=1` for plain output. Weio also omits color when standard output is
+redirected or `TERM=dumb`.
+
 ## Configuration
 
 | Setting | Flag | Env | Config file |

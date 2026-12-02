@@ -1,5 +1,6 @@
 """Offline diagnostics and shell completion checks."""
 
+import os
 import platform
 import shutil
 import ssl
@@ -99,6 +100,8 @@ def test_completion_scripts_include_current_commands(monkeypatch, capsys, shell)
     ("fish", 'source "$argv[1]"; complete -C "weio --key agent agent run --lo"'),
 ])
 def test_native_shell_completion_selects_nested_options(capsys, tmp_path, shell, probe):
+    if os.name != "posix":
+        pytest.skip("native shell execution fixtures use POSIX paths")
     executable = shutil.which(shell)
     if executable is None:
         pytest.skip(f"{shell} is unavailable")
