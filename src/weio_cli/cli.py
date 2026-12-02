@@ -1,7 +1,7 @@
 """weio — command-line entry point.
 
 Commands:
-  weio login                 Sign in (browser by default; --api-key for a dashboard key)
+  weio login                 Sign in with a device code or a key from Workspace Keys
   weio logout                Clear the saved credential
   weio whoami                Show the signed-in account, tier, key type, and gateway
   weio "do X"                Run a coding task in the current directory (default)
@@ -138,7 +138,7 @@ def cmd_login(args) -> int:
             print(_c("Browser sign-in unavailable.", "warning"), file=sys.stderr)
         if not key:
             print(_c("Browser sign-in didn't complete. Falling back to manual key entry (or run `weio login` for a short device code).", "warning"))
-    # Fallback / explicit: paste a key from Settings → API & CLI (the dashboard path).
+    # Fallback / explicit: paste a key from Workspace Keys (the dashboard path).
     if not key:
         print(_c(
             "Create an API key in Settings -> API keys at https://app.weio.ai/workspace/keys.",
@@ -189,13 +189,13 @@ def cmd_login(args) -> int:
     if prev.get("email") and new_email and prev["email"] != new_email:
         print(_c(f"Was signed in as {prev['email']}, now {new_email}.", "prompt"))
 
-    # Teams/Enterprise: nudge toward dashboard keys for CI/headless/rotation —
+    # Recommend Workspace Keys for CI, headless use, and rotation
     # only when they just used the browser flow, since --api-key/paste already IS
     # that path.
     tier = identity.get("tier")
     if tier == "team" and source == "browser":
-        print(_c("Note: on the Teams plan, a dashboard API key (Settings → API & CLI) is "
-                 "recommended for CI, headless use, and easy rotation.", "dim"))
+        print(_c("For CI, headless use, and easy rotation, use a key from Workspace Keys "
+                 "(https://app.weio.ai/workspace/keys).", "dim"))
     return 0
 
 
@@ -478,7 +478,7 @@ def cmd_code(args) -> int:
 
 
 def cmd_agent(args) -> int:
-    """Run or list hosted Weio agents. `weio agent list` / `weio agent run <name>`."""
+    """List agents or run an agent locally. Hosted runs are currently unavailable."""
     action = getattr(args, "action", None)
     try:
         client = _make_client(args)
@@ -626,17 +626,16 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command")
 
     sp = sub.add_parser("login", parents=[common],
-                        help="Display a device sign-in code, or use --loopback or an API key")
+                        help="Display a device sign-in code or use an API key")
     mode = sp.add_mutually_exclusive_group()
     mode.add_argument("--device", action="store_true",
                       help="Show a short code for https://app.weio.ai/cli/device and try to open that page")
-    mode.add_argument("--loopback", action="store_true",
-                      help="Open the browser and sign in on this computer using a local callback")
+    mode.add_argument("--loopback", action="store_true", help=argparse.SUPPRESS)
     sp.add_argument("--no-browser", action="store_true",
                     help="Enter an API key with hidden input, or use with --device to print the code without opening a browser")
     sp.add_argument("--api-key", metavar="KEY", default=argparse.SUPPRESS,
-                    help="Use a dashboard-issued key (Settings -> API keys at https://app.weio.ai/workspace/keys) instead of "
-                         "browser sign-in — the recommended path for CI/headless/Teams use")
+                    help="Use a key from Workspace Keys (https://app.weio.ai/workspace/keys). "
+                         "Recommended for CI and headless use.")
     sp.set_defaults(func=cmd_login)
 
     sp = sub.add_parser("logout", parents=[common],
@@ -675,7 +674,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("usage", parents=[common], help="Show your token usage and limits")
     sp.set_defaults(func=cmd_usage)
 
-    sp = sub.add_parser("ledger", parents=[common], help="Show the unified org work ledger")
+    sp = sub.add_parser("ledger", parents=[common], help="Show the organization work ledger (when org access is enabled)")
     sp.add_argument("--person", metavar="NAME", help="Filter entries by assignee/person name")
     sp.add_argument("--state", metavar="X", help="Filter entries by state")
     sp.add_argument("--kind", metavar="X", help="Filter entries by kind")
@@ -697,10 +696,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="Setting command: [set] <key> <value> or <key>")
     sp.set_defaults(func=cmd_config)
 
-    sp = sub.add_parser("agent", parents=[common], help="List or run your Weio agents")
+    sp = sub.add_parser("agent", parents=[common], help="List agents or use --local to run where available",
+                        description="Hosted agent runs are not available yet (404 coming_soon). Use --local where applicable.")
     asub = sp.add_subparsers(dest="action")
     asub.add_parser("list", parents=[common], help="List your agents")
-    rp = asub.add_parser("run", parents=[common], help="Run an agent (hosted, or --local)")
+    rp = asub.add_parser("run", parents=[common], help="Run an agent with --local where applicable",
+                         description="Hosted agent runs are not available yet (404 coming_soon). Use --local where applicable.")
     rp.add_argument("name", help="Agent name or id")
     rp.add_argument("--input", "-i", default="", help="Task/instruction for this run")
     rp.add_argument("--local", action="store_true",
@@ -730,7 +731,7 @@ def main(argv=None) -> int:
 
     known = {"login", "logout", "whoami", "models", "ping", "ask", "chat", "code", "tui", "update",
              "usage", "ledger", "config", "agent", "doctor", "completion"}
-    # Bare `weio` (no args) → interactive coding TUI, like Claude Code.
+    # Bare `weio` (no args) starts the interactive coding TUI.
     if not argv:
         argv = ["tui"]
     # Bare `weio "do something"` (a message, not a flag/command) → one-shot code.

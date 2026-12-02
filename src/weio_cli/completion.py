@@ -22,7 +22,8 @@ def _inventory(parser):
             elif action.option_strings:
                 takes_value = action.nargs != 0
                 for flag in action.option_strings:
-                    options[flag] = takes_value
+                    if action.help != argparse.SUPPRESS:
+                        options[flag] = takes_value
                     if takes_value:
                         value_options.add(flag)
             elif action.choices:

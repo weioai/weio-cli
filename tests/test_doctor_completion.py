@@ -90,6 +90,7 @@ def test_completion_scripts_include_current_commands(monkeypatch, capsys, shell)
     assert err == ""
     flag = "-l local" if shell == "fish" else "--local"
     assert all(word in out for word in ("doctor", "completion", "agent", "list", "run", flag))
+    assert "loopback" not in out
 
 
 @pytest.mark.parametrize("shell,probe", [

@@ -1,4 +1,4 @@
-"""Weio coding-agent TUI — an autonomous, tool-using REPL like Claude Code / Codex.
+"""Interactive terminal interface for the Weio coding assistant.
 
 A scrolling terminal interface: you give a task, the agent reads/edits files and
 runs commands (gated by your approval mode), with tool calls rendered as panels,
@@ -419,20 +419,17 @@ class AgentTUI:
         return 0
 
 
-# Friendly effort labels (like Claude Code's model menu). 'auto' balances cost/quality.
+# Display labels for gateway routing preferences.
 MODEL_LABELS = {
     "auto": "Auto (balanced)",
     "low":  "Pulse — fast, fewest tokens",
-    "mid":  "Focus — balanced (default)",
+    "mid":  "Focus — balanced",
     "pro":  "Insight — deepest, most tokens",
 }
 
 
 def _agent_model(effort: str) -> str:
-    """Map a chosen effort to the gateway model preference. 'auto' → 'mid' (balanced,
-    Sonnet-class) — like Claude Code defaulting to Sonnet, not Opus — so agentic work
-    doesn't burn the daily quota on the most expensive model. Users pick 'pro' for
-    deep tasks or 'low' to stretch their quota. The server clamps to the tier's best."""
+    """Send the selected preference to the gateway, defaulting to server routing."""
     return effort or "auto"
 
 

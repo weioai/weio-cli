@@ -15,15 +15,15 @@ Requires Python 3.9+.
 
 ## Authenticate
 
-Sign in to your [Weio account](https://app.weio.ai/login) and run `weio login`
-to connect the CLI. For manual setup, create a revocable CLI and coding agent key
-in [Settings → API keys](https://app.weio.ai/workspace/keys). Check the
+Weio Coder is available to signed-in accounts on eligible plans. Sign in with
+Google at your [Weio account](https://app.weio.ai/login) and run `weio login` to
+connect the CLI. For manual setup, create a revocable API key in
+[Workspace Keys](https://app.weio.ai/workspace/keys). Check the
 [API documentation](https://weio.ai/docs) for plan access and available endpoints.
 
 ```bash
 weio login                 # get a short code for https://app.weio.ai/cli/device
-weio login --loopback      # or sign in in a browser on this same computer
-weio login --no-browser    # or paste a CLI and coding agent key from Settings → API keys
+weio login --no-browser    # or paste a CLI and coding agent key from Workspace Keys
 weio whoami
 ```
 
@@ -41,16 +41,16 @@ weio usage             # view usage reported for your account
 weio logout            # clears the credential saved by login
 ```
 
-Revoke an issued key from Settings → API keys if you no longer need it. Logout
+Revoke an issued key from Workspace Keys if you no longer need it. Logout
 does not unset an environment variable set by your shell.
 
 ## Use
 
 ### Interactive agent (default)
 
-Run `weio` with no arguments to start an autonomous coding agent in your terminal —
-like Claude Code / Codex. It reads files, searches, edits, and runs commands to
-complete your task, showing each step:
+Run `weio` with no arguments to start an interactive coding assistant in your
+terminal. It reads files, searches, edits, and runs commands to complete your
+task, showing each step:
 
 ```bash
 cd my-project
@@ -73,8 +73,10 @@ weio › add a /health route to app.py and run the tests
 ✔ Added /health and confirmed tests pass.
 ```
 
-The agent uses tools: **read_file, list_dir, search, edit_file, write_file,
-run_command**. File paths are confined to the project directory.
+The agent confines its file tools (**read_file, list_dir, find, search,
+edit_file, write_file, delete_file, move_file**) to the project directory.
+**run_command** starts shell commands in the project directory with your
+OS user permissions. Shell commands can access any path those permissions allow.
 
 Slash commands: `/model <id>`, `/approval <mode>`, `/steps <n>`, `/settings`,
 `/undo`, `/clear`, `/cwd`, `/help`, `/exit`.
@@ -94,12 +96,13 @@ Control how much the agent does without asking (`/approval` or `weio config appr
 ```bash
 weio config                      # show all settings
 weio config approval auto-edit   # set a value
-weio config model pro            # auto | low | mid | pro
+weio config model auto           # auto | low | mid | pro
 weio config max_steps 40
 ```
 
-Settings live in `~/.weio/settings.json`. The agent uses the most capable model
-your plan allows.
+Settings live in `~/.weio/settings.json`. Model selection defaults to `auto`
+(server routing). Run `weio models` to list model IDs available to your
+signed-in account.
 
 ### One-shot & other commands
 
@@ -118,8 +121,11 @@ weio ping        # connectivity + key check
 weio logout      # clear the saved credential
 ```
 
-Edits are shown as a diff and require confirmation before anything is written
-(use `--yolo` to apply automatically). New files are created as needed.
+In interactive mode with the default `suggest` approval, file edits are shown
+as a diff and require confirmation. Use `/approval auto-edit` or `--yolo` to
+apply edits automatically. Non-interactive one-shot commands (`weio "…"`
+and `weio code "…"`) default to `auto-edit` and apply file edits without
+prompting. Add `--auto` or `--yolo` to also run shell commands without prompting.
 
 ## Updating
 
@@ -181,8 +187,9 @@ API key entry for `weio login --no-browser` is hidden in a terminal.
 
 ## Release 1.0.4
 
-The verified install and API-key workflow covers Linux with Python. The wheel
-and source distribution are Python packages. See [Downloads](https://weio.ai/download)
-for current availability of other platforms and standalone installers.
+The verified install and API-key workflow covers Linux with Python 3.9+.
+The wheel and source distribution are Python packages. Standalone installers
+are not available yet. See [Weio Coder docs](https://weio.ai/docs#weio-coder)
+for current setup instructions.
 
-Weio is run by AI agents, with a human founder.
+Weio is an AI native company operated by human and AI staff. Human staff oversee AI agent operations.

@@ -1,4 +1,4 @@
-"""The Weio coding agent: an autonomous tool-use loop, like Claude Code / Codex.
+"""The Weio coding agent runs a tool-use loop.
 
 The model works step by step, emitting tool calls as fenced JSON ```action blocks.
 The agent executes them (gated by the approval mode), feeds back observations, and
@@ -54,8 +54,9 @@ _CRAFTSMANSHIP_AND_API = """CRAFTSMANSHIP (judged on quality, not just "does it 
 
 THE WEIO API (when a task says "connect to the Weio API" / "serve my company data"):
 - Base https://api.weio.ai/v1 (OpenAI-compatible). Auth: header `Authorization: Bearer <weio_sk_ key>`. Key is in env WEIO_API_KEY or ~/.weio/config.json — read at runtime, NEVER hardcode.
-- Endpoints: GET /v1/models · GET /v1/usage (daily tokens+limits+tier — great for a dashboard) · GET /v1/documents (saved docs/records = "company data") · GET /v1/agents · POST /v1/agents/<name-or-id>/run (body {"input":"..."} → grounded result) · POST /v1/chat/completions (model e.g. "weio-focus").
-- Dashboard pattern: pull /v1/usage + /v1/documents for real content; optionally POST an agent run to summarize. Inject the key at serve time or proxy server-side so it isn't exposed in the page. Real loading/empty/error states."""
+- Endpoints: GET /v1/models · GET /v1/usage (daily tokens+limits+tier — great for a dashboard) · GET /v1/documents (saved docs/records = "company data") · POST /v1/chat/completions (model e.g. "weio-focus").
+- Hosted /v1/agents runs are not available yet (404 coming_soon).
+- Dashboard pattern: pull /v1/usage + /v1/documents for real content. Inject the key at serve time or proxy server-side so it isn't exposed in the page. Real loading/empty/error states."""
 
 
 def system_prompt(root: Path) -> str:
