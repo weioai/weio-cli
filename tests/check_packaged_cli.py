@@ -1,0 +1,79 @@
+"""Run the v1 fixtures from a trusted local build against its offline wheel install."""
+
+import argparse
+import os
+import subprocess
+import sys
+import tarfile
+import zipfile
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from check_release_payload import read_members, sdist_members, wheel_members
+
+
+FIXTURES = ("conftest.py", "check_v1_readonly.py", "test_cli_v1_wire.py", "test_v1_contract.py")
+
+
+def packaged_modules_match(wheel, sdist):
+    wheel_modules = {
+        name: digest for name, (kind, _, digest) in read_members(wheel_members(wheel)).items()
+        if kind == "file" and name.startswith("weio_cli/") and name.endswith(".py")
+    }
+    source_prefix = sdist.name.removesuffix(".tar.gz") + "/src/"
+    sdist_modules = {
+        name.removeprefix(source_prefix): digest
+        for name, (kind, _, digest) in read_members(sdist_members(sdist)).items()
+        if kind == "file" and name.startswith(source_prefix + "weio_cli/") and name.endswith(".py")
+    }
+    if not wheel_modules or wheel_modules != sdist_modules:
+        raise ValueError("wheel and sdist Python modules differ")
+    print(f"PASS {len(wheel_modules)} packaged Python modules match", flush=True)
+
+
+def run_contract(wheel, sdist):
+    packaged_modules_match(wheel, sdist)
+    with TemporaryDirectory(prefix="weio-packaged-cli-") as directory:
+        root = Path(directory)
+        installed = root / "installed"
+        source_name = sdist.name.removesuffix(".tar.gz")
+        with tarfile.open(sdist, "r:gz") as archive:
+            for name in FIXTURES:
+                member = archive.getmember(f"{source_name}/tests/{name}")
+                if not member.isfile():
+                    raise ValueError(f"expected a regular packaged fixture {name}")
+                with archive.extractfile(member) as source:
+                    (root / name).write_bytes(source.read())
+        env = dict(os.environ, PIP_NO_INDEX="1", PIP_DISABLE_PIP_VERSION_CHECK="1",
+                   PYTHONPATH=str(installed), PYTEST_ADDOPTS="", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+                   WEIO_CONFIG_DIR=str(root / "config"), WEIO_NO_UPDATE_CHECK="1")
+        python = [sys.executable, "-B"]
+        subprocess.run([*python, "-m", "pip", "install", "--no-index", "--no-deps", "--no-compile",
+                        "--target", installed, wheel], cwd=root, env=env, check=True)
+        subprocess.run([*python, "-c",
+                        "import pathlib, sys, weio_cli; "
+                        "from importlib.metadata import distribution; "
+                        "assert pathlib.Path(weio_cli.__file__).resolve().is_relative_to(sys.argv[1]); "
+                        "assert distribution('weio-ai').version == weio_cli.__version__",
+                        installed], cwd=root, env=env, check=True)
+        subprocess.run([*python, installed / "bin/weio", "--version"], cwd=root, env=env, check=True)
+        subprocess.run([*python, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                        "test_cli_v1_wire.py", "test_v1_contract.py"], cwd=root, env=env, check=True)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("wheel", type=Path)
+    parser.add_argument("sdist", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        run_contract(args.wheel.resolve(), args.sdist.resolve())
+    except (KeyError, ValueError, OSError, tarfile.TarError, zipfile.BadZipFile,
+            subprocess.CalledProcessError) as exc:
+        print(f"FAIL packaged CLI contract: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
