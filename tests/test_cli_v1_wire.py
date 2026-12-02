@@ -261,3 +261,50 @@ def test_identity_check_rejects_invalid_account_response(mock_gateway, capsys, c
     assert output.err
     assert "Saved credentials" not in output.out
     assert "status" not in output.out
+
+
+@pytest.mark.parametrize("field,value", [
+    ("daily_tokens_used", "private fixture value"),
+    ("daily_tokens_used", 1 << 63),
+    ("daily_token_limit", False),
+    ("daily_token_limit", float((1 << 31) - 1)),
+    ("daily_tokens_remaining", -1),
+    ("daily_tokens_remaining", None),
+])
+def test_usage_rejects_invalid_daily_counters(mock_gateway, capsys, field, value):
+    usage = usage_payload()
+    if value is None:
+        del usage[field]
+    else:
+        usage[field] = value
+    requests = mock_gateway(lambda _: httpx.Response(200, json=usage))
+    assert cli.main(["usage", "--base", "https://qa.example.test/v1", "--key", "usage-fixture"]) == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "Unexpected daily usage counters" in output.err
+    assert "private fixture value" not in output.err
+    request, = requests
+    assert (request.method, request.url.path) == ("GET", "/v1/usage")
+
+
+@pytest.mark.parametrize("limit,expected,bar_width", [
+    (0, "100 / 0 tokens", 0),
+    (10, "100 / 10 tokens  (1000%)", 20),
+    ((1 << 31) - 1, "Monthly allowance: see Usage in Weio", 0),
+])
+def test_usage_renders_reported_limits_without_inventing_a_percentage(
+    mock_gateway, capsys, limit, expected, bar_width
+):
+    usage = usage_payload()
+    usage.update(daily_tokens_used=100, daily_token_limit=limit, daily_tokens_remaining=0)
+    if limit == (1 << 31) - 1:
+        del usage["daily_tokens_remaining"]
+    requests = mock_gateway(lambda _: httpx.Response(200, json=usage))
+    assert cli.main(["usage", "--base", "https://qa.example.test/v1", "--key", "usage-fixture"]) == 0
+    output = capsys.readouterr()
+    assert expected in output.out
+    if limit == 0:
+        assert "%" not in output.out
+    assert output.out.count("█") + output.out.count("░") == bar_width
+    assert output.err == ""
+    assert len(requests) == 1

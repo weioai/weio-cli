@@ -373,19 +373,26 @@ def cmd_usage(args) -> int:
     except WeioError as e:
         print(_c(str(e), "error"), file=sys.stderr)
         return 1
-    used = u.get("daily_tokens_used", 0)
-    limit = u.get("daily_token_limit", 0)
-    print(_c(f"  account  ", "dim") + f"{u.get('email','?')}  ({u.get('tier','?')})")
+    used = u.get("daily_tokens_used")
+    limit = u.get("daily_token_limit")
+    remaining = u.get("daily_tokens_remaining")
     # The server uses the maximum signed 32-bit value for legacy counters on monthly plans.
-    if limit == (1 << 31) - 1:
+    monthly = type(limit) is int and limit == (1 << 31) - 1
+    if not monthly and any(type(value) is not int or not 0 <= value < (1 << 63)
+                           for value in (used, limit, remaining)):
+        print(_c("Unexpected daily usage counters from the gateway.", "error"), file=sys.stderr)
+        return 1
+    print(_c(f"  account  ", "dim") + f"{u.get('email','?')}  ({u.get('tier','?')})")
+    if monthly:
         print("  Monthly allowance: see Usage in Weio (https://app.weio.ai/workspace/usage).")
         return 0
-    remaining = u.get("daily_tokens_remaining", 0)
-    pct = (used / limit * 100) if limit else 0
-    bar_n = int(pct / 5)
-    bar = "█" * bar_n + "░" * (20 - bar_n)
-    print(_c(f"  today    ", "dim") + f"{used:,} / {limit:,} tokens  ({pct:.0f}%)")
-    print(_c(f"           ", "dim") + _c(bar, "usage_ok" if pct < 80 else "usage_warn"))
+    pct = used / limit * 100 if limit else None
+    pct_label = f"  ({pct:.0f}%)" if pct is not None else ""
+    print(_c(f"  today    ", "dim") + f"{used:,} / {limit:,} tokens{pct_label}")
+    if pct is not None:
+        bar_n = min(int(pct / 5), 20)
+        bar = "█" * bar_n + "░" * (20 - bar_n)
+        print(_c(f"           ", "dim") + _c(bar, "usage_ok" if pct < 80 else "usage_warn"))
     print(_c(f"  remaining", "dim") + f" {remaining:,} tokens")
     if u.get("reset_at"):
         reset_at = _usage_next_reset(u["reset_at"])
