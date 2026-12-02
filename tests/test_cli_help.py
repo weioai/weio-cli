@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,13 @@ def test_help_snapshots_cover_the_parser_tree():
     assert set(command_paths(cli.build_parser())) == SNAPSHOTS.keys()
 
 
+def normalized_help(text):
+    text = text.replace("\noptional arguments:\n", "\noptions:\n")
+    # Python 3.13 prints a shared metavar only after the last flag alias.
+    text = re.sub(r"(--[\w-]+) ([A-Z][A-Z0-9_-]*), (-[A-Za-z]) \2\b", r"\1, \3 \2", text)
+    return " ".join(text.split())
+
+
 @pytest.mark.parametrize("command,expected", SNAPSHOTS.items(), ids=SNAPSHOTS.keys())
 def test_help_snapshot(monkeypatch, capsys, command, expected):
     monkeypatch.setenv("COLUMNS", "88")
@@ -35,6 +43,4 @@ def test_help_snapshot(monkeypatch, capsys, command, expected):
     assert stop.value.code == 0
     output = capsys.readouterr()
     assert output.err == ""
-    # Python 3.9 labels this section differently in argparse.
-    actual = output.out.replace("\noptional arguments:\n", "\noptions:\n")
-    assert actual == expected
+    assert normalized_help(output.out) == normalized_help(expected)
