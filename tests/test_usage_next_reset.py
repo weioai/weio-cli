@@ -41,7 +41,7 @@ def test_cmd_usage_shows_next_reset_and_preserves_quota(monkeypatch, capsys):
     pure = cli._usage_next_reset
     monkeypatch.setattr(cli, "_usage_next_reset", lambda v: pure(v, now=NOW))
     monkeypatch.setattr(cli, "_make_client", lambda args: SimpleNamespace(
-        usage=lambda: {
+        whoami=lambda: {
             "email": "dev@example.test",
             "tier": "lite",
             "daily_tokens_used": 123,
@@ -60,7 +60,7 @@ def test_cmd_usage_shows_next_reset_and_preserves_quota(monkeypatch, capsys):
 
 def test_cmd_usage_invalid_timestamp_shows_unavailable(monkeypatch, capsys):
     monkeypatch.setattr(cli, "_make_client", lambda args: SimpleNamespace(
-        usage=lambda: {
+        whoami=lambda: {
             "email": "dev@example.test",
             "tier": "lite",
             "daily_tokens_used": 0,
@@ -77,7 +77,7 @@ def test_cmd_usage_invalid_timestamp_shows_unavailable(monkeypatch, capsys):
 def test_cmd_usage_sentinel_displays_monthly_portal_link(monkeypatch, capsys):
     from weio_cli.client import WeioClient
     monkeypatch.setattr(cli, '_make_client', lambda args: SimpleNamespace(
-        usage=lambda: {
+        whoami=lambda: {
             'email': 'solo@example.test',
             'tier': 'solo',
             'daily_tokens_used': 1000,

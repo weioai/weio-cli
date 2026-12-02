@@ -41,9 +41,10 @@ def _file() -> Path:
 
 def _read_file() -> dict:
     try:
-        return json.loads(_file().read_text())
+        data = json.loads(_file().read_text())
     except Exception:
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _write_file(data: dict) -> Path:

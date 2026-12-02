@@ -354,7 +354,7 @@ class WeioClient:
             raise WeioError("Unexpected response shape.") from e
 
     def whoami(self) -> dict:
-        """Read verified account identity from the authenticated usage endpoint."""
+        """Read the authenticated usage response after validating account identity."""
         identity = self.usage()
         email, tier = identity.get("email"), identity.get("tier")
         org_name = identity.get("org_name")

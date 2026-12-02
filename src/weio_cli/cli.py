@@ -387,7 +387,7 @@ def cmd_usage(args) -> int:
         print(_c(str(e), "error"), file=sys.stderr)
         return 2
     try:
-        u = client.usage()
+        u = client.whoami()
     except WeioError as e:
         print(_c(str(e), "error"), file=sys.stderr)
         return 1
@@ -400,7 +400,7 @@ def cmd_usage(args) -> int:
                            for value in (used, limit, remaining)):
         print(_c("Unexpected daily usage counters from the gateway.", "error"), file=sys.stderr)
         return 1
-    print(_c(f"  account  ", "dim") + f"{u.get('email','?')}  ({u.get('tier','?')})")
+    print(_c("  account  ", "dim") + f"{u['email']}  ({u['tier']})")
     if monthly:
         print("  Monthly allowance: see Usage in Weio (https://app.weio.ai/workspace/usage).")
         return 0

@@ -296,7 +296,7 @@ def test_login_usage_failure_preserves_the_previous_saved_identity(
     assert "revoke the unused" not in output.err
 
 
-@pytest.mark.parametrize("command", ["login", "whoami"])
+@pytest.mark.parametrize("command", ["login", "whoami", "usage"])
 @pytest.mark.parametrize("status,identity", [
     (200, {}),
     (200, {"tier": "solo"}),
@@ -315,7 +315,10 @@ def test_identity_check_rejects_invalid_account_response(mock_gateway, capsys, c
         if request.url.path == "/v1/models":
             return httpx.Response(200, json={"object": "list", "data": []})
         assert request.url.path == "/v1/usage"
-        return httpx.Response(status, json=identity)
+        return httpx.Response(status, json={
+            "daily_tokens_used": 2, "daily_token_limit": 10, "daily_tokens_remaining": 8,
+            **identity,
+        })
 
     requests = mock_gateway(respond)
     args = [command, "--base", base]
@@ -331,6 +334,27 @@ def test_identity_check_rejects_invalid_account_response(mock_gateway, capsys, c
     assert output.err
     assert "Saved credentials" not in output.out
     assert "status" not in output.out
+    assert "tokens" not in output.out
+
+
+@pytest.mark.parametrize("document", [None, [], "fixture", 42, False])
+def test_usage_ignores_a_non_object_config(mock_gateway, monkeypatch, capsys, document):
+    monkeypatch.delenv("WEIO_BASE", raising=False)
+    monkeypatch.setenv("WEIO_API_KEY", "environment-fixture-key")
+    path = config._file()
+    path.parent.mkdir()
+    before = json.dumps(document).encode("utf-8")
+    path.write_bytes(before)
+    requests = mock_gateway(lambda _: httpx.Response(200, json=usage_payload()))
+
+    assert cli.main(["usage"]) == 0
+    output = capsys.readouterr()
+    assert "2 / 10 tokens" in output.out and output.err == ""
+    assert "environment-fixture-key" not in output.out
+    request, = requests
+    assert (request.method, str(request.url)) == ("GET", config.DEFAULT_BASE + "/usage")
+    assert request.headers["authorization"] == "Bearer environment-fixture-key"
+    assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize("field,value", [
