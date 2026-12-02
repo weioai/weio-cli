@@ -3,7 +3,11 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import Mapping
+from typing import Mapping, TextIO
+
+
+def use_color(stream: TextIO) -> bool:
+    return stream.isatty() and not os.environ.get("NO_COLOR") and os.environ.get("TERM") != "dumb"
 
 _TRUECOLOR = os.environ.get("COLORTERM", "").lower() in ("truecolor", "24bit")
 

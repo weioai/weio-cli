@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import io
 import os
 import stat
 import sys
@@ -36,7 +37,7 @@ def _max_tokens(args) -> int:
 
 
 def _c(text: str, role: str) -> str:
-    if not sys.stdout.isatty():
+    if not themes.use_color(sys.stdout):
         return text
     return f"\033[{themes.code(role)}m{text}\033[0m"
 
@@ -254,6 +255,17 @@ def cmd_ping(args) -> int:
     print(f"base: {client.base}")
     print("status:", _c("reachable, key valid", "success") if ok else _c("unreachable or invalid key", "error"))
     return 0 if ok else 1
+
+
+def cmd_doctor(args) -> int:
+    from .doctor import diagnose
+    return diagnose(args)
+
+
+def cmd_completion(args) -> int:
+    from .completion import render_completion
+    sys.stdout.write(render_completion(build_parser(), args.shell))
+    return 0
 
 
 def cmd_ask(args) -> int:
@@ -640,6 +652,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("ping", parents=[common], help="Check connectivity and key")
     sp.set_defaults(func=cmd_ping)
 
+    sp = sub.add_parser("doctor", parents=[common], help="Diagnose CLI settings and gateway reachability")
+    sp.set_defaults(func=cmd_doctor)
+
+    sp = sub.add_parser("completion", help="Print a shell completion script")
+    sp.add_argument("shell", choices=("bash", "zsh", "fish"))
+    sp.set_defaults(func=cmd_completion)
+
     sp = sub.add_parser("ask", parents=[common], help="One-shot question (no file edits)")
     sp.add_argument("message")
     sp.add_argument("--no-stream", action="store_true")
@@ -695,6 +714,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
+    # Preserve the terminal's encoding and escape characters it cannot represent.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper) and stream.errors in ("strict", "surrogateescape"):
+            stream.reconfigure(errors="backslashreplace")
     argv = list(sys.argv[1:] if argv is None else argv)
     parser = build_parser()
 
@@ -707,7 +730,7 @@ def main(argv=None) -> int:
         argv = [a for a in argv if a not in _yolo_flags]
 
     known = {"login", "logout", "whoami", "models", "ping", "ask", "chat", "code", "tui", "update",
-             "usage", "ledger", "config", "agent"}
+             "usage", "ledger", "config", "agent", "doctor", "completion"}
     # Bare `weio` (no args) starts the interactive coding TUI.
     if not argv:
         argv = ["tui"]
@@ -731,7 +754,7 @@ def main(argv=None) -> int:
         return 130
     # Throttled, fail-silent update notice (skipped for tui — it shows its own
     # in the header — and for the update command itself).
-    if args.command not in ("update", "tui"):
+    if args.command not in ("update", "tui", "doctor", "completion"):
         try:
             from . import updater
             notice = updater.update_notice()

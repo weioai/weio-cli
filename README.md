@@ -140,6 +140,26 @@ pip install -U weio-ai
 
 Disable the check with `WEIO_NO_UPDATE_CHECK=1`.
 
+## Diagnostics and shell completion
+
+Run `weio doctor` to see the CLI and Python versions, config directory, API key
+presence, and proxy and TLS settings to check. Its anonymous GET reports the
+gateway's HTTP status. A response confirms reachability. Run `weio ping` to
+verify the key. Doctor exits 1 when the base is invalid or the gateway cannot
+be reached.
+
+Enable completion for your current shell:
+
+- Bash: `source <(weio completion bash)`
+- Zsh: `autoload -Uz compinit; compinit; source <(weio completion zsh)`
+- Fish: `weio completion fish | source`
+
+To keep completion across sessions, add the relevant command to your shell's
+startup file after Weio is on your `PATH`.
+
+Set `NO_COLOR=1` for plain output. Weio also omits color when standard output is
+redirected or `TERM=dumb`.
+
 ## Configuration
 
 | Setting | Flag | Env | Config file |

@@ -32,7 +32,8 @@ AUTH_FIELDS = ("api_key", "key_source", "account_email", "account_tier")
 
 
 def _dir() -> Path:
-    return Path(os.environ.get("WEIO_CONFIG_DIR", str(Path.home() / ".weio")))
+    override = os.environ.get("WEIO_CONFIG_DIR")
+    return Path(override) if override is not None else Path.home() / ".weio"
 
 
 def _file() -> Path:
@@ -41,7 +42,7 @@ def _file() -> Path:
 
 def _read_file() -> dict:
     try:
-        data = json.loads(_file().read_text())
+        data = json.loads(_file().read_text(encoding="utf-8"))
     except Exception:
         return {}
     return data if isinstance(data, dict) else {}
