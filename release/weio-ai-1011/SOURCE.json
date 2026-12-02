@@ -1,0 +1,12 @@
+{
+  "version": "1.0.11",
+  "branch": "cli-pypi/release-1.0.11",
+  "base_commit": "a35ab98069c80818a7b5b131b39b2b096aa44372",
+  "build_commit": "d72c0738cb3814622b885e93de60a930f19e8779",
+  "source_date_epoch": 1796226063,
+  "artifacts": {
+    "weio_ai-1.0.11-py3-none-any.whl": "126f3be12722c5937c3fe66a7b504fa29c4cada9ed882052bda14a51f59a37a1",
+    "weio_ai-1.0.11.tar.gz": "1d385492568de79521c875d3fdc6ffaa4fd3bf2b4a49b4b7976fcc2405509bfe"
+  },
+  "readme_sha256": "63f3b462a63118d1885c444ebcc975065179dcf8cde0b6e358bb17cf62b9c627"
+}
