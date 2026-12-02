@@ -22,6 +22,20 @@ class WeioAuthError(WeioError):
     pass
 
 
+_CHAT_HTTP_ERRORS = {
+    401: "Authentication failed (401). Check your API key.",
+    402: "The gateway requires payment or available credits (402). Check your account.",
+    403: "Access refused (403). Check your key scope and account access.",
+    429: "Gateway rate limit or usage quota reached (429). Check your account usage and gateway limits.",
+    503: "Gateway unavailable (503). Check the request outcome before retrying.",
+}
+
+
+def _check_chat_status(status: int) -> None:
+    if status >= 400:
+        raise WeioError(_CHAT_HTTP_ERRORS.get(status, f"Gateway error {status}."))
+
+
 class WeioClient:
     def __init__(self, api_key: str, base: str, *, model: str = "auto", timeout: float = 180.0):
         if not api_key:
@@ -88,15 +102,7 @@ class WeioClient:
                            json=payload, timeout=self.timeout)
         except httpx.HTTPError as e:
             raise WeioError("Network error talking to the gateway.") from e
-        if r.status_code == 401:
-            raise WeioError("Authentication failed (401). Check your API key.")
-        if r.status_code == 402 or r.status_code == 429:
-            raise WeioError(
-                f"Daily token limit reached ({r.status_code}). Tip: a lighter model uses "
-                f"far fewer tokens — try `/model low` (or `weio config model low`), or upgrade "
-                f"your plan at https://weio.ai/pricing.")
-        if r.status_code >= 400:
-            raise WeioError(f"Gateway error {r.status_code}.")
+        _check_chat_status(r.status_code)
         try:
             data = r.json()
             if not isinstance(data, dict) or "error" in data:
@@ -149,15 +155,7 @@ class WeioClient:
                            json=payload, timeout=self.timeout)
         except httpx.HTTPError as e:
             raise WeioError("Network error talking to the gateway.") from e
-        if r.status_code == 401:
-            raise WeioError("Authentication failed (401). Check your API key.")
-        if r.status_code == 402 or r.status_code == 429:
-            raise WeioError(
-                f"Daily token limit reached ({r.status_code}). Tip: a lighter model uses "
-                f"far fewer tokens — try `/model low` (or `weio config model low`), or upgrade "
-                f"your plan at https://weio.ai/pricing.")
-        if r.status_code >= 400:
-            raise WeioError(f"Gateway error {r.status_code}.")
+        _check_chat_status(r.status_code)
         try:
             data = r.json()
             if not isinstance(data, dict) or "error" in data:
@@ -218,8 +216,7 @@ class WeioClient:
         try:
             with httpx.stream("POST", f"{self.base}/chat/completions",
                               headers=self._headers(), json=payload, timeout=self.timeout) as r:
-                if r.status_code >= 400:
-                    raise WeioError(f"Gateway error {r.status_code}.")
+                _check_chat_status(r.status_code)
 
                 ctype = r.headers.get("content-type", "").lower()
                 # Not all gateways honor stream=true. If the response isn't SSE,

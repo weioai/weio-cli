@@ -186,3 +186,46 @@ def test_probe_validates_qa_base_before_network(monkeypatch, capsys, base):
     monkeypatch.setenv("WEIO_QA_BASE_URL", base)
     assert check_v1_readonly.main(["--live-readonly"]) == 2
     assert "isolated HTTPS QA gateway" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("mode", ["chat", "chat_with_tools", "chat_stream"])
+@pytest.mark.parametrize(
+    "status,kind,expected",
+    [
+        (401, "invalid_api_key", "Check your API key"),
+        (402, "payment_required", "payment or available credits"),
+        (403, "insufficient_scope", "Check your key scope"),
+        (429, "rate_limit_exceeded", "rate limit or usage quota"),
+        (429, "insufficient_quota", "rate limit or usage quota"),
+        (503, "service_unavailable", "Check the request outcome before retrying"),
+    ],
+)
+def test_completion_http_errors_are_consistent_and_never_retried(mock_gateway, mode, status, kind, expected):
+    requests = mock_gateway(lambda _: httpx.Response(status, json={
+        "error": {"message": "private gateway detail", "type": kind},
+    }))
+    client = WeioClient("qa-scoped-fixture", DEFAULT_BASE)
+    with pytest.raises(WeioError) as failure:
+        result = getattr(client, mode)([{"role": "user", "content": "gateway error fixture"}])
+        if mode == "chat_stream":
+            list(result)
+    message = str(failure.value)
+    assert str(status) in message
+    assert expected in message
+    assert "Daily token limit" not in message
+    assert "private gateway detail" not in message
+    assert "qa-scoped-fixture" not in message
+    request, = requests
+    assert (request.method, request.url.path) == ("POST", "/v1/chat/completions")
+
+
+def test_stream_http_failure_is_reported_without_consuming_error_body(mock_gateway):
+    class UnreadableErrorBody(httpx.SyncByteStream):
+        def __iter__(self):
+            pytest.fail("a failed streaming request should not need the error body")
+
+    requests = mock_gateway(lambda _: httpx.Response(503, stream=UnreadableErrorBody()))
+    client = WeioClient("qa-scoped-fixture", DEFAULT_BASE)
+    with pytest.raises(WeioError, match="Check the request outcome before retrying"):
+        list(client.chat_stream([{"role": "user", "content": "gateway error fixture"}]))
+    assert len(requests) == 1
