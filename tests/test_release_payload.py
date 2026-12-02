@@ -5,6 +5,7 @@ import zipfile
 
 import pytest
 
+import check_packaged_cli
 import check_release_payload
 
 
@@ -55,3 +56,51 @@ def test_refuses_unpinned_seal(release_archives):
     sealed, rebuilt, _ = release_archives
     with pytest.raises(ValueError, match="SHA256 differs"):
         check_release_payload.verify(sealed, rebuilt, "0" * 64)
+
+
+@pytest.fixture
+def package_pair(tmp_path):
+    prefix = "weio_ai-1.0.6"
+    readme = b"# Fixture README\n"
+    metadata = (b"Metadata-Version: 2.4\nName: weio-ai\nVersion: 1.0.6\n"
+                b"Requires-Python: >=3.9\nLicense-Expression: MIT\n\n" + readme)
+    sdist = tmp_path / f"{prefix}.tar.gz"
+    wheel = tmp_path / f"{prefix}-py3-none-any.whl"
+
+    def write(wheel_metadata=metadata):
+        source_members = {"README.md": readme, "PKG-INFO": metadata,
+                          "src/weio_cli/__init__.py": b"__version__ = '1.0.6'\n"}
+        source_members.update({f"tests/{name}": b"" for name in check_packaged_cli.FIXTURES})
+        with tarfile.open(sdist, "w:gz") as package:
+            for name, data in source_members.items():
+                member = tarfile.TarInfo(f"{prefix}/{name}")
+                member.size = len(data)
+                package.addfile(member, io.BytesIO(data))
+        with zipfile.ZipFile(wheel, "w") as package:
+            package.writestr(f"{prefix}.dist-info/METADATA", wheel_metadata)
+            package.writestr("weio_cli/__init__.py", source_members["src/weio_cli/__init__.py"])
+        return wheel, sdist
+
+    return write, metadata
+
+
+def test_accepts_matching_package_metadata(package_pair):
+    write, _ = package_pair
+    check_packaged_cli.packaged_metadata_match(*write())
+
+
+@pytest.mark.parametrize("before,after,error", [
+    (b"Fixture README", b"Stale README", "README descriptions differ"),
+    (b"Version: 1.0.6", b"Version: 1.0.5", "package metadata differs for Version"),
+    (b"License-Expression: MIT", b"License-Expression: BSD-3-Clause", "package metadata differs for License-Expression"),
+])
+def test_rejects_package_metadata_drift_before_install(package_pair, monkeypatch, before, after, error):
+    write, metadata = package_pair
+    wheel, sdist = write(metadata.replace(before, after))
+
+    def unexpected_install(*args, **kwargs):
+        pytest.fail("metadata drift reached the install step")
+
+    monkeypatch.setattr(check_packaged_cli.subprocess, "run", unexpected_install)
+    with pytest.raises(ValueError, match=error):
+        check_packaged_cli.run_contract(wheel, sdist)

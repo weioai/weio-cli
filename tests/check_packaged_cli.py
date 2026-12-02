@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tarfile
 import zipfile
+from email.parser import BytesParser
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -32,19 +33,43 @@ def packaged_modules_match(wheel, sdist):
     print(f"PASS {len(wheel_modules)} packaged Python modules match", flush=True)
 
 
+def read_source_file(archive, name):
+    member = archive.getmember(name)
+    if not member.isfile():
+        raise ValueError(f"expected a regular packaged file {name}")
+    with archive.extractfile(member) as source:
+        return source.read()
+
+
+def packaged_metadata_match(wheel, sdist):
+    source_name = sdist.name.removesuffix(".tar.gz")
+    with zipfile.ZipFile(wheel) as archive:
+        wheel_metadata = archive.read(f"{source_name}.dist-info/METADATA")
+    with tarfile.open(sdist, "r:gz") as archive:
+        source_metadata = read_source_file(archive, f"{source_name}/PKG-INFO")
+        readme = read_source_file(archive, f"{source_name}/README.md")
+
+    if not readme or any(raw.partition(b"\n\n")[2] != readme for raw in (wheel_metadata, source_metadata)):
+        raise ValueError("wheel and sdist README descriptions differ from the packaged README")
+    wheel_header, source_header = (BytesParser().parsebytes(raw) for raw in (wheel_metadata, source_metadata))
+    fields = ("Name", "Version", "Requires-Python", "Requires-Dist", "Description-Content-Type",
+              "License", "License-Expression", "License-File")
+    for name in fields:
+        if sorted(wheel_header.get_all(name, [])) != sorted(source_header.get_all(name, [])):
+            raise ValueError(f"package metadata differs for {name}")
+    print("PASS packaged README and distribution metadata match", flush=True)
+
+
 def run_contract(wheel, sdist):
     packaged_modules_match(wheel, sdist)
+    packaged_metadata_match(wheel, sdist)
     with TemporaryDirectory(prefix="weio-packaged-cli-") as directory:
         root = Path(directory)
         installed = root / "installed"
         source_name = sdist.name.removesuffix(".tar.gz")
         with tarfile.open(sdist, "r:gz") as archive:
             for name in FIXTURES:
-                member = archive.getmember(f"{source_name}/tests/{name}")
-                if not member.isfile():
-                    raise ValueError(f"expected a regular packaged fixture {name}")
-                with archive.extractfile(member) as source:
-                    (root / name).write_bytes(source.read())
+                (root / name).write_bytes(read_source_file(archive, f"{source_name}/tests/{name}"))
         env = dict(os.environ, PIP_NO_INDEX="1", PIP_DISABLE_PIP_VERSION_CHECK="1",
                    PYTHONPATH=str(installed), PYTEST_ADDOPTS="", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
                    WEIO_CONFIG_DIR=str(root / "config"), WEIO_NO_UPDATE_CHECK="1")
