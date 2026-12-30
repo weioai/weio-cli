@@ -30,18 +30,17 @@ def test_r6_cli_source_uses_workspace_keys_and_excludes_bare_404_keys_url():
     assert BARE_KEYS_URL_RE.search(cli_src) is None
 
 
-def test_readme_uses_account_onboarding_without_stale_launch_claims():
+def test_readme_says_the_service_is_retired_without_stale_launch_claims():
     readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
     normalized = " ".join(readme.lower().split())
     assert ("closed " + "beta") not in normalized
     assert ("purchases are " + "paused") not in normalized
     assert "https://app.weio.ai/login" in readme
-    assert "https://weio.ai/docs" in readme
+    assert "https://weio.ai/docs" not in readme
     assert ("closed " + "beta") not in (ROOT_DIR / "src/weio_cli/cli.py").read_text(encoding="utf-8").lower()
-    assert "weio login                 # get a short code" in readme
-    assert "sign in with google" in normalized
-    assert "weio coder is available to signed-in accounts on a paid plan (lite, solo or plus)." in normalized
-    assert "https://app.weio.ai/cli/device" in readme
+    assert "**weio coder is retired.**" in normalized
+    assert "pip install" not in normalized.partition("## updating")[0]
+    assert "https://app.weio.ai/cli/device" not in readme
     for forbidden in (
         "is live now",
         "Active open consumer tiers",
@@ -63,10 +62,8 @@ def test_r6_readme_limits_platform_claim_to_linux_python_and_discloses_ai():
     normalized = " ".join(readme.split())
     assert "The verified install and API-key workflow covers Linux with Python 3.9+." in normalized
     assert "The wheel and source distribution are Python packages." in normalized
-    assert "Standalone installers are not available yet." in normalized
-    assert "[Weio Coder docs](https://weio.ai/docs#weio-coder)" in readme
-    assert "Weio is an AI native company operated by human and AI staff." in normalized
-    assert "Human staff oversee AI agent operations." in normalized
+    assert "Standalone installers were not available." in normalized
+    assert "AI agents do Weio's daily work, under the direction of its founder." in normalized
 
 
 def test_readme_distinguishes_edit_approval_and_shell_permissions():
@@ -78,7 +75,7 @@ def test_readme_distinguishes_edit_approval_and_shell_permissions():
         assert name in readme
     assert "Shell commands can access any path those permissions allow." in readme
     assert "Model selection defaults to `auto` (server routing)" in readme
-    assert "Run `weio models` to list model IDs available to your signed-in account" in readme
+    assert "Run `weio models` to list the model IDs that your server offers." in readme
 
 
 def test_r6_login_no_browser_prompt_displays_workspace_keys(monkeypatch, tmp_path, capsys):
@@ -156,13 +153,11 @@ def test_agent_help_and_prompt_describe_hosted_and_org_availability():
 def test_readme_describes_current_release_and_doctor_limitations():
     readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
     text = " ".join(readme.split())
-    assert "Requests in / Results out" in readme
     assert all(f"## Release {version}" in readme for version in ("1.0.8", "1.0.7", "1.0.6"))
     assert "unauthenticated `GET`" in text
     assert "Run `weio ping` to verify your key and the gateway response." in text
-    assert "waits up to 10 minutes" in text
     assert "expires after 10 minutes" not in text
-    assert "monthly compute allowance" in text
+    assert "monthly compute allowance" not in text
 
 
 def test_tui_labels_describe_routing_without_model_promises():

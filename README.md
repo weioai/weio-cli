@@ -1,49 +1,26 @@
 # Weio Coder (`weio-ai` CLI)
 
-Requests in / Results out. A terminal coding assistant that runs on your
-machine and routes inference through your [Weio](https://weio.ai) account.
+**Weio Coder is retired.** Weio chat, the Weio API and Weio Coder stopped on December 27, 2026, as [our notice](https://app.weio.ai/signup) says. Weio no longer sells plans and the sign-up page is closed, so please do not install this tool to use it with Weio.
 
-## Install
+What still works:
 
-```bash
-pip install weio-ai        # or: pipx install weio-ai
-```
+- If you have a Weio account, you can [sign in](https://app.weio.ai/login) with Google to read and copy your conversations and open your files. To cancel a plan or see your invoices, open Settings > Billing there. Questions: support@weio.ai.
+- The code in this repository, version 1.0.11, also accepts the address of another OpenAI-compatible server. We have not tested it with one since Weio's own service stopped.
 
-If you installed the previous `weio-cli` distribution, uninstall it with the same tool before installing `weio-ai`. Both distributions use the `weio` command.
-
-Requires Python 3.9+.
-
-## Authenticate
-
-Weio Coder is available to signed-in accounts on a paid plan (Lite, Solo or
-Plus). Sign in with Google at your [Weio account](https://app.weio.ai/login)
-and run `weio login` to connect the CLI. For manual setup, create a revocable API key in
-[Workspace Keys](https://app.weio.ai/workspace/keys). Check the
-[API documentation](https://weio.ai/docs) for plan access and available endpoints.
+## If you have it installed
 
 ```bash
-weio login                 # get a short code for https://app.weio.ai/cli/device
-weio login --no-browser    # or paste a CLI and coding agent key from Workspace Keys
-weio whoami
+weio logout                # removes the key that login saved on this computer
+pip uninstall weio-ai      # or: pipx uninstall weio-ai
 ```
 
-Open the displayed link, enter the short code, and approve the request in a
-browser signed in with Google. Each code is short-lived and works once. The CLI
-waits up to 10 minutes for approval. Device sign-in uses the default Weio
-gateway and creates a revocable key with the
-chat, documents, and hosted-agent scopes. Hosted-agent runs are currently
-unavailable. For a custom gateway, paste that gateway's key with
-`weio login --no-browser`.
-For CI, supply `WEIO_API_KEY` from your secret store. The key is never needed
-in a command argument.
+Logout does not unset an environment variable set by your shell. The
+[API keys page](https://app.weio.ai/workspace/keys) needs a sign-in.
 
-```bash
-weio usage             # view usage reported for your account
-weio logout            # clears the credential saved by login
-```
-
-Revoke an issued key from Workspace Keys if you no longer need it. Logout
-does not unset an environment variable set by your shell.
+The rest of this page describes version 1.0.11. It is of use only if you connect the
+tool to another server: set `WEIO_API_KEY` to that server's key, then run
+`weio --base http://HOST:8901/v1 --model MODEL_ID`. `weio login`, `weio whoami` and
+`weio usage` were made for Weio accounts.
 
 ## Use
 
@@ -102,8 +79,8 @@ weio config max_steps 40
 ```
 
 Settings live in `~/.weio/settings.json`. Model selection defaults to `auto`
-(server routing). Run `weio models` to list model IDs available to your
-signed-in account.
+(server routing), which was a feature of Weio's server. Run `weio models` to list
+the model IDs that your server offers.
 
 ### One-shot & other commands
 
@@ -116,8 +93,6 @@ weio code "refactor db.py to async" --auto
 weio ask "what does a 502 from nginx usually mean?"
 
 weio chat        # plain interactive chat
-weio usage       # usage reported for your account
-weio whoami      # account, plan, key type, gateway, validity
 weio ping        # connectivity + key check
 weio logout      # clear the saved credential
 ```
@@ -131,7 +106,8 @@ prompting. Add `--auto` or `--yolo` to also run shell commands without prompting
 ## Updating
 
 The Weio CLI checks PyPI once a day (fail-silent) and prints a one-line notice when a
-newer version is available. To upgrade:
+newer version is available. On December 30, 2026 the newest one there was 1.0.33,
+which this page does not describe. To upgrade:
 
 ```bash
 weio update           # upgrades in place via pip
@@ -171,12 +147,9 @@ redirected or `TERM=dumb`.
 
 Resolution order for the key (first hit wins): `--key`/`--api-key` flag →
 `WEIO_API_KEY` env → the key saved by `weio login` → none (commands that need
-one will ask you to log in). `weio whoami` reports which of these is active.
+one will ask you to log in).
 
 Using a different OpenAI-compatible endpoint (e.g. a gateway on your LAN)? Point at it with `--base http://HOST:8901/v1`.
-
-Requests count against your Weio account's monthly compute allowance.
-
 
 ## Release 1.0.11
 
@@ -218,7 +191,6 @@ API key entry for `weio login --no-browser` is hidden in a terminal.
 
 The verified install and API-key workflow covers Linux with Python 3.9+.
 The wheel and source distribution are Python packages. Standalone installers
-are not available yet. See [Weio Coder docs](https://weio.ai/docs#weio-coder)
-for current setup instructions.
+were not available.
 
-Weio is an AI native company operated by human and AI staff. Human staff oversee AI agent operations.
+AI agents do Weio's daily work, under the direction of its founder.
